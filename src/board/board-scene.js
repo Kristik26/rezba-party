@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
+import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
+import { PALETTE } from "../engine/palette.js";
 import { getAvatar } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -31,10 +33,10 @@ function isClearOfBoard(x, z, minClear = 2.9, checkLandmarks = true) {
 
 function createPirateTavern() {
   const g = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.82 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x3b1f0e, roughness: 0.88 });
-  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72, flatShading: true });
+  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), color: 0xc28a52, roughness: 0.78 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1e, roughness: 0.85 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xa8b5c4, roughness: 0.88 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.68, flatShading: true });
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
   const base = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 0.45, 10), stoneMat);
@@ -78,13 +80,22 @@ function createPirateTavern() {
   light.position.set(0, 2.6, 2.4);
   g.add(light);
 
-  // Sudy vedle hospody
+  // Sudy a bedna vedle hospody
   for (const [bx, bz] of [[-2.3, 1.2], [-2.1, 0.45]]) {
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.72, 8), darkWoodMat);
     barrel.position.set(bx, 0.78, bz);
     barrel.castShadow = true;
     g.add(barrel);
   }
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.72, 0.75), woodMat);
+  crate.position.set(2.35, 0.78, 1.15);
+  crate.rotation.y = 0.28;
+  crate.castShadow = true;
+  g.add(crate);
+  const rope = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 6, 12), new THREE.MeshStandardMaterial({ color: 0xd9b372, roughness: 0.9 }));
+  rope.rotation.x = Math.PI / 2;
+  rope.position.set(2.25, 0.49, 2.0);
+  g.add(rope);
   return g;
 }
 
@@ -194,6 +205,7 @@ function createPalmTree(scale = 1) {
     crown.add(coco);
   }
   g.scale.setScalar(scale);
+  g.userData = { crown };
   return g;
 }
 
@@ -242,8 +254,9 @@ function createPirateShip() {
 
 function createMayanPyramid() {
   const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xa3b18a, roughness: 0.88 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.25, emissive: 0xb45309, emissiveIntensity: 0.25 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xd6c79c, roughness: 0.82, flatShading: true });
+  const mossMat = new THREE.MeshStandardMaterial({ color: 0x4d9a55, roughness: 0.86, flatShading: true });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.22, emissive: 0xd97706, emissiveIntensity: 0.32 });
   const tiers = [
     { w: 6.4, h: 1.3 },
     { w: 4.8, h: 1.2 },
@@ -251,13 +264,35 @@ function createMayanPyramid() {
     { w: 2.0, h: 1.2 },
   ];
   let y = 0;
-  for (const t of tiers) {
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
     const b = new THREE.Mesh(new THREE.BoxGeometry(t.w, t.h, t.w), stoneMat);
     b.position.y = y + t.h / 2;
     b.castShadow = true;
     b.receiveShadow = true;
     g.add(b);
+    if (i < 3) {
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(t.w + 0.14, 0.14, t.w + 0.14), mossMat);
+      trim.position.y = y + t.h;
+      g.add(trim);
+    }
     y += t.h;
+  }
+  // Schodiště vpředu (+Z)
+  for (let s = 0; s < 5; s++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.46, 0.7), stoneMat);
+    step.position.set(0, 0.28 + s * 0.78, 3.35 - s * 0.56);
+    step.castShadow = true;
+    g.add(step);
+  }
+  // Dvě malé zlaté pochodně u schodiště
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+  for (const sx of [-1.25, 1.25]) {
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.9, 6), stoneMat);
+    ped.position.set(sx, 0.45, 3.55);
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 6), flameMat);
+    fl.position.set(sx, 1.12, 3.55);
+    g.add(ped, fl);
   }
   const idol = new THREE.Mesh(new THREE.OctahedronGeometry(0.75), goldMat);
   idol.position.y = y + 0.95;
@@ -268,9 +303,9 @@ function createMayanPyramid() {
 
 function createFortressTower() {
   const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-  const runeMat = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xb4c2d4, roughness: 0.78, flatShading: true });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
+  const runeMat = new THREE.MeshBasicMaterial({ color: 0xa78bfa });
 
   const body = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 6.2, 8), stoneMat);
   body.position.y = 3.1;
@@ -292,7 +327,7 @@ function createFortressTower() {
   const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6), darkMat);
   flagPole.position.y = 8.4;
   g.add(flagPole);
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.0), new THREE.MeshBasicMaterial({ color: 0xbe123c, side: THREE.DoubleSide }));
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.0), new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }));
   banner.position.set(0.9, 9.4, 0);
   g.add(banner);
 
@@ -331,26 +366,26 @@ function createTikiTorch() {
 
 function createGraveyardProp() {
   const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9, flatShading: true });
-  const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, flatShading: true });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.72, roughness: 0.35 });
-  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.88 });
-  const greenGlowMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.88 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9aa9bd, roughness: 0.84, flatShading: true });
+  const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.35 });
+  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), color: 0x9b6a3a, roughness: 0.85 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.92 });
 
-  // Kamenná terasa / podstava hřbitova — podpírá náhrobky i samostatné políčko 52 před nimi!
+  // Kamenná terasa / podstava hřbitova — zesvětlená břidlice pro čitelné low-poly hrany
   const terrace = new THREE.Mesh(
     new THREE.CylinderGeometry(3.7, 4.2, 1.35, 14),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.92 })
+    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x718399, roughness: 0.88, flatShading: true })
   );
   terrace.position.set(0, -0.68, 0.95);
   terrace.receiveShadow = true;
   terrace.castShadow = true;
   g.add(terrace);
 
-  // Zelená strašidelná záře / mlha na zemi
+  // Jemná fialovo-modrá strašidelná záře / mlha na zemi
   const mist = new THREE.Mesh(
-    new THREE.CircleGeometry(2.6, 18),
-    new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.24, side: THREE.DoubleSide })
+    new THREE.CircleGeometry(2.85, 20),
+    new THREE.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
   );
   mist.rotation.x = -Math.PI / 2;
   mist.position.y = 0.04;
@@ -406,15 +441,15 @@ function createGraveyardProp() {
   railBot.position.set(0, 0.42, -1.45);
   g.add(railTop, railBot);
 
-  // Zelená hřbitovní lucerna na dřevěném sloupku
+  // Fialovo-modrá hřbitovní lucerna na dřevěném sloupku
   const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.55, 6), woodMat);
   lampPost.position.set(1.65, 1.27, 0.72);
   lampPost.castShadow = true;
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.1, 0.1), woodMat);
   arm.position.set(1.32, 2.45, 0.72);
-  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), greenGlowMat);
+  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), glowMat);
   lantern.position.set(1.0, 2.1, 0.72);
-  const lampLight = new THREE.PointLight(0x4ade80, 2.4, 9);
+  const lampLight = new THREE.PointLight(0x8b5cf6, 2.8, 12);
   lampLight.position.set(1.0, 2.2, 0.72);
   g.add(lampPost, arm, lantern, lampLight);
 
@@ -644,7 +679,14 @@ function createChestMesh() {
   beam.position.y = 11;
   g.add(beam);
 
-  g.userData = { cup, beam };
+  const halo = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.18, 1.75, 14, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })
+  );
+  halo.position.y = 7;
+  g.add(halo);
+
+  g.userData = { cup, beam, halo };
   return g;
 }
 
@@ -697,11 +739,17 @@ export class BoardScene {
     this.lavaTex = null;
     this.waterTex = null;
     this.lavaPool = null;
+    this.waterMaterials = [];
+    this.swayingPalms = [];
+    this.lilyPads = [];
+    this.reeds = [];
     this.clouds = null;
     this.ship = null;
     this.pyramid = null;
     this.gulls = [];
     this.smokeTimer = 0;
+    this.chestSparkleTimer = 0;
+    this.graveSparkleTimer = 0;
 
     this.chest = null;
     this.mimicChest = null;
@@ -913,35 +961,32 @@ export class BoardScene {
       this.gulls.push(g);
     }
 
-    // Texturovaný oceán
-    this.waterTex = getTexture("water");
-    const oceanGeo = new THREE.PlaneGeometry(380, 380, 28, 28);
+    // Stylizovaný GLSL oceán s tyrkysovou mělčinou a animovanou bílou pěnou kolem všech ostrovů
+    const oceanGeo = new THREE.PlaneGeometry(360, 360, 28, 28);
     oceanGeo.rotateX(-Math.PI / 2);
-    const oceanMat = new THREE.MeshStandardMaterial({
-      map: this.waterTex,
-      roughness: 0.25,
-      metalness: 0.22,
+    const oceanMat = createStylizedWaterMaterial({
+      deepColor: 0x0c578a,
+      midColor: 0x0e80a8,
+      shallowColor: 0x22d3ee,
+      foamColor: 0xf0f9ff,
+      fogColor: 0x0e5e8a,
+      fogNear: 78,
+      fogFar: 185,
+      islands: BOARD_ISLANDS,
     });
+    this.waterMaterials.push(oceanMat);
     this.ocean = new THREE.Mesh(oceanGeo, oceanMat);
-    this.ocean.position.y = -1.35;
-    this.ocean.receiveShadow = true;
+    this.ocean.position.y = -1.32;
     this.root.add(this.ocean);
+    this.foamRing = null;
 
-    // Bílá mořská pěna kolem všech 4 ostrovů + JV zátoky + Hřbitovní skály (striktně oddělené Y vrstvy proti Z-fightingu)
-    this.foamRing = new THREE.Group();
-    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false });
-    const sandBaseMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
-    const grassTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.86 });
-    const stoneTopMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9 });
-    const jungleTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), color: 0x4ade80, roughness: 0.84 });
+    // Zesvětlené stylizované povrchy ostrovů (striktně oddělené Y vrstvy proti Z-fightingu)
+    const sandBaseMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xf7e1a8, roughness: 0.88 });
+    const grassTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), color: 0x5fd170, roughness: 0.84 });
+    const stoneTopMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8294a8, roughness: 0.86, flatShading: true });
+    const jungleTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), color: 0x46c96e, roughness: 0.82 });
 
     for (const isl of BOARD_ISLANDS) {
-      const foam = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.12, 36), foamMat);
-      foam.rotation.x = -Math.PI / 2;
-      foam.scale.set(isl.rx + 1.8, isl.rz + 1.8, 1);
-      foam.position.set(isl.x, isl.foamY, isl.z);
-      this.foamRing.add(foam);
-
       const sandMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.12, 2.0, 32), sandBaseMat);
       sandMesh.scale.set(isl.rx + 1.1, 1, isl.rz + 1.1);
       sandMesh.position.set(isl.x, isl.sandTopY - 1.0, isl.z);
@@ -955,11 +1000,10 @@ export class BoardScene {
       topMesh.receiveShadow = true;
       this.root.add(topMesh);
     }
-    this.root.add(this.foamRing);
 
     // Vzdálené ostrůvky a mořské útesy na horizontu oceánu (R = 72..90)
-    const farSandMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
-    const farRockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.92, flatShading: true });
+    const farSandMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xf7e1a8, roughness: 0.88 });
+    const farRockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x7c8ea3, roughness: 0.88, flatShading: true });
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + 0.3;
       const r = 74 + (i % 3) * 8.0;
@@ -972,6 +1016,7 @@ export class BoardScene {
         palm.position.set(ox, -0.35, oz);
         palm.rotation.y = i * 1.3;
         this.root.add(isl, palm);
+        if (palm.userData?.crown) this.swayingPalms.push({ crown: palm.userData.crown, phase: i * 0.9, amp: 0.045 });
       } else {
         const crag = new THREE.Mesh(new THREE.ConeGeometry(3.8, 7.0 + (i % 3) * 2.4, 6), farRockMat);
         crag.position.set(ox, 1.1, oz);
@@ -984,7 +1029,7 @@ export class BoardScene {
     const vz = BOARD_LANDMARKS.volcano.z;
     const volcanoRidge = new THREE.Mesh(
       new THREE.CylinderGeometry(9.6, 11.2, 0.32, 20),
-      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8c7f73, roughness: 0.9 })
+      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xb0a191, roughness: 0.86, flatShading: true })
     );
     volcanoRidge.position.set(vx, 0.08, vz);
     volcanoRidge.receiveShadow = true;
@@ -992,22 +1037,30 @@ export class BoardScene {
 
     const fortressBase = new THREE.Mesh(
       new THREE.CylinderGeometry(5.2, 6.2, 0.28, 14),
-      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xa8b8cc, roughness: 0.84, flatShading: true })
     );
     fortressBase.position.set(BOARD_LANDMARKS.fortress.x, 0.14, BOARD_LANDMARKS.fortress.z);
     fortressBase.receiveShadow = true;
     this.root.add(fortressBase);
 
-    // Centrální sopečný kráter s animovanou lávou (u (0.2, -7.2) nad středovou cestou!)
+    // Centrální sopečný kráter se zesvětleným low-poly stínováním a nepravidelným hřebenem vrcholu
     this.lavaTex = getTexture("lava");
-    const volcano = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.6, 7.2, 7.6, 14),
-      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x6b5e54, roughness: 0.9, flatShading: true })
-    );
+    const volcMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x9c8b7e, roughness: 0.86, flatShading: true });
+    const volcano = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 7.2, 7.6, 14), volcMat);
     volcano.position.set(vx, 3.6, vz);
     volcano.castShadow = true;
     volcano.receiveShadow = true;
     this.root.add(volcano);
+
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.15;
+      const pkH = 1.05 + (i % 3) * 0.52;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(1.15 + (i % 2) * 0.35, pkH, 5), volcMat);
+      peak.position.set(vx + Math.cos(a) * 3.55, 7.25 + pkH * 0.35, vz + Math.sin(a) * 3.55);
+      peak.rotation.set(Math.sin(a) * 0.18, a, -Math.cos(a) * 0.18);
+      peak.castShadow = true;
+      this.root.add(peak);
+    }
 
     this.lavaPool = new THREE.Mesh(
       new THREE.CircleGeometry(3.25, 22),
@@ -1017,8 +1070,8 @@ export class BoardScene {
     this.lavaPool.position.set(vx, 7.46, vz);
     this.root.add(this.lavaPool);
 
-    const craterLight = new THREE.PointLight(0xff6b22, 3.8, 30);
-    craterLight.position.set(vx, 8.8, vz);
+    const craterLight = new THREE.PointLight(0xff7b2c, 4.2, 32);
+    craterLight.position.set(vx, 8.9, vz);
     this.root.add(craterLight);
 
     // Lávový příkop kolem sopky (y = 0.27 — čistě nad volcanoRidge 0.24 a pod políčky)
@@ -1056,14 +1109,86 @@ export class BoardScene {
     this.pyramid.lookAt(0, 0.12, 0);
     this.root.add(this.pyramid);
 
-    // Smaragdová laguna (jih hlavního ostrova — čistě nad main.topY = 0.16)
-    const lagoon = new THREE.Mesh(
-      new THREE.CircleGeometry(4.1, 24),
-      new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.3 })
+    // 3D Středové jezírko (pískovo-kamenitý břeh, shaderová voda, lekníny s lotosy, rákosí)
+    const lx = BOARD_LANDMARKS.lagoon.x;
+    const lz = BOARD_LANDMARKS.lagoon.z;
+    const pondGroup = new THREE.Group();
+    pondGroup.position.set(lx, 0, lz);
+    const bankRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.15, 0.42, 8, 28),
+      new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xf1d696, roughness: 0.88 })
     );
+    bankRing.rotation.x = Math.PI / 2;
+    bankRing.scale.set(1, 1, 0.45);
+    bankRing.position.y = 0.16;
+    bankRing.receiveShadow = true;
+    pondGroup.add(bankRing);
+
+    const pondStoneMat = new THREE.MeshStandardMaterial({ color: 0x9aa8ba, roughness: 0.85, flatShading: true });
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.12;
+      const peb = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32 + (i % 3) * 0.12, 0), pondStoneMat);
+      peb.position.set(Math.cos(a) * 4.2, 0.24, Math.sin(a) * 4.2);
+      peb.scale.set(1.25, 0.65, 1.0);
+      peb.rotation.y = i * 1.4;
+      peb.castShadow = true;
+      pondGroup.add(peb);
+    }
+
+    const pondWaterMat = createStylizedWaterMaterial({
+      deepColor: 0x0e7490,
+      shallowColor: 0x22d3ee,
+      foamColor: 0xe0f2fe,
+      pondMode: true,
+      pondCenter: { x: lx, z: lz },
+      pondRadius: 4.05,
+    });
+    this.waterMaterials.push(pondWaterMat);
+    const lagoon = new THREE.Mesh(new THREE.CircleGeometry(4.05, 28), pondWaterMat);
     lagoon.rotation.x = -Math.PI / 2;
-    lagoon.position.set(BOARD_LANDMARKS.lagoon.x, 0.22, BOARD_LANDMARKS.lagoon.z);
-    this.root.add(lagoon);
+    lagoon.position.y = 0.23;
+    pondGroup.add(lagoon);
+
+    const lilyMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.62, side: THREE.DoubleSide });
+    const lotusMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.4 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.4;
+      const r = 1.15 + (i % 3) * 0.72;
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.42 + (i % 2) * 0.1, 10, 0.35, Math.PI * 1.82), lilyMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.rotation.z = a;
+      pad.position.set(Math.cos(a) * r, 0.265, Math.sin(a) * r);
+      pondGroup.add(pad);
+      if (i % 3 === 0) {
+        const flower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), lotusMat);
+        flower.position.set(0, 0, 0.08);
+        pad.add(flower);
+      }
+      this.lilyPads.push({ mesh: pad, baseY: 0.265, baseRot: a, phase: i * 1.3 });
+    }
+
+    const reedMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.75 });
+    const cattailMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+    for (let c = 0; c < 5; c++) {
+      const a = (c / 5) * Math.PI * 2 + 0.25;
+      const cluster = new THREE.Group();
+      cluster.position.set(Math.cos(a) * 3.85, 0.18, Math.sin(a) * 3.85);
+      for (let k = 0; k < 3; k++) {
+        const h = 0.95 + (k % 2) * 0.4;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, h, 5), reedMat);
+        stalk.position.set((k - 1) * 0.18, h * 0.5, (k % 2) * 0.12);
+        stalk.rotation.z = (k - 1) * 0.12;
+        cluster.add(stalk);
+        if (k === 1) {
+          const head = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.26, 6), cattailMat);
+          head.position.set(0, h - 0.12, 0.12);
+          cluster.add(head);
+        }
+      }
+      pondGroup.add(cluster);
+      this.reeds.push({ mesh: cluster, phase: c * 1.6 });
+    }
+    this.root.add(pondGroup);
 
     // Pevnost kostlivců (střed SZ Ostrova pevnosti — čistě nad fortressBase = 0.28)
     const tower = createFortressTower();
@@ -1079,36 +1204,109 @@ export class BoardScene {
     this.graveyardProp.lookAt(gt.x, 0.10, gt.z);
     this.root.add(this.graveyardProp);
 
-    // Palmy, kameny a keře rozmístěné po všech 4 ostrovech (přísná kontrola kolize isClearOfBoard!)
-    const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9, flatShading: true });
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
+    // ===== GPU InstancedMesh příroda (trsy trávy, kvítky, keře, pobřežní skály = jen 4 draw calls!) =====
+    let seed = 4219;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const dummy = new THREE.Object3D();
+    const colorTmp = new THREE.Color();
+    const grassData = [];
+    const flowerData = [];
+    const bushData = [];
+    const rockData = [];
+
+    for (const isl of BOARD_ISLANDS) {
+      if (isl.id === "grave") continue;
+      const isGreen = isl.biome !== "fortress";
+      const tuftCount = isl.id === "main" ? 130 : isl.id === "cove" ? 18 : 52;
+      const flowerCount = isGreen ? (isl.id === "main" ? 42 : isl.id === "cove" ? 6 : 18) : 0;
+      const bushCount = isGreen ? (isl.id === "main" ? 24 : isl.id === "cove" ? 3 : 11) : 4;
+      const rockCount = isl.id === "main" ? 28 : isl.id === "cove" ? 10 : 14;
+
+      if (isGreen) {
+        for (let i = 0; i < tuftCount; i++) {
+          const ang = rand() * Math.PI * 2;
+          const rad = Math.sqrt(rand()) * 0.86;
+          const x = isl.x + Math.cos(ang) * isl.rx * rad;
+          const z = isl.z + Math.sin(ang) * isl.rz * rad;
+          if (!isClearOfBoard(x, z, 2.05, true)) continue;
+          grassData.push({ x, y: isl.topY + 0.18, z, s: 0.72 + rand() * 0.78, ry: rand() * Math.PI * 2, c: i % 3 === 0 ? 0x4ade80 : i % 3 === 1 ? 0x22c55e : 0x84cc16 });
+        }
+        const fCols = [0xfef08a, 0xffffff, 0xfb7185, 0x38bdf8];
+        for (let i = 0; i < flowerCount; i++) {
+          const ang = rand() * Math.PI * 2;
+          const rad = Math.sqrt(rand()) * 0.82;
+          const x = isl.x + Math.cos(ang) * isl.rx * rad;
+          const z = isl.z + Math.sin(ang) * isl.rz * rad;
+          if (!isClearOfBoard(x, z, 2.25, true)) continue;
+          flowerData.push({ x, y: isl.topY + 0.12, z, s: 0.8 + rand() * 0.55, c: fCols[i % fCols.length] });
+        }
+      }
+
+      for (let i = 0; i < bushCount; i++) {
+        const ang = (i / Math.max(1, bushCount)) * Math.PI * 2 + rand() * 0.4;
+        const rad = 0.25 + rand() * 0.6;
+        const x = isl.x + Math.cos(ang) * isl.rx * rad;
+        const z = isl.z + Math.sin(ang) * isl.rz * rad;
+        if (!isClearOfBoard(x, z, 2.95, true)) continue;
+        bushData.push({ x, y: isl.topY + 0.34, z, s: 0.75 + rand() * 0.52, ry: rand() * Math.PI, c: i % 2 === 0 ? 0x22a854 : 0x16a34a });
+      }
+
+      for (let i = 0; i < rockCount; i++) {
+        const ang = (i / Math.max(1, rockCount)) * Math.PI * 2 + rand() * 0.25;
+        const coastal = i % 4 !== 0;
+        const rad = coastal ? 0.96 + rand() * 0.11 : 0.3 + rand() * 0.52;
+        const x = isl.x + Math.cos(ang) * isl.rx * rad;
+        const z = isl.z + Math.sin(ang) * isl.rz * rad;
+        if (!isClearOfBoard(x, z, coastal ? 2.55 : 3.1, true)) continue;
+        const ryBase = coastal ? isl.sandTopY - 0.1 : isl.topY + 0.12;
+        rockData.push({ x, y: ryBase, z, s: 0.65 + rand() * (coastal ? 0.95 : 0.55), ry: rand() * Math.PI, c: i % 2 === 0 ? 0x94a3b8 : 0xa8a29e });
+      }
+    }
+
+    const buildInst = (geo, mat, items, castSh = false) => {
+      if (items.length === 0) return;
+      const im = new THREE.InstancedMesh(geo, mat, items.length);
+      im.frustumCulled = false;
+      im.castShadow = castSh;
+      im.receiveShadow = true;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(0, it.ry || 0, 0);
+        dummy.scale.setScalar(it.s);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+        colorTmp.setHex(it.c);
+        im.setColorAt(i, colorTmp);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      this.root.add(im);
+    };
+
+    buildInst(new THREE.ConeGeometry(0.16, 0.52, 4), new THREE.MeshStandardMaterial({ roughness: 0.78, flatShading: true }), grassData, false);
+    buildInst(new THREE.DodecahedronGeometry(0.13, 0), new THREE.MeshStandardMaterial({ roughness: 0.45, flatShading: true }), flowerData, false);
+    buildInst(new THREE.DodecahedronGeometry(0.68, 0), new THREE.MeshStandardMaterial({ roughness: 0.82, flatShading: true }), bushData, true);
+    buildInst(new THREE.DodecahedronGeometry(0.65, 0), new THREE.MeshStandardMaterial({ roughness: 0.88, flatShading: true }), rockData, true);
+
+    // Kývající se palmy kolem všech hlavních ostrovů (s různým náklonem a výškou)
     for (const isl of BOARD_ISLANDS) {
       if (isl.id === "grave" || isl.id === "cove") continue;
-      const count = isl.id === "main" ? 20 : 10;
+      const count = isl.id === "main" ? 16 : 9;
       for (let i = 0; i < count; i++) {
-        const ang = (i / count) * Math.PI * 2 + 0.18;
+        const ang = (i / count) * Math.PI * 2 + 0.16;
         const px = isl.x + Math.cos(ang) * (isl.rx * 0.82);
         const pz = isl.z + Math.sin(ang) * (isl.rz * 0.82);
-        if (isClearOfBoard(px, pz, 3.0, true)) {
-          if (i % 2 === 0) {
-            const palm = createPalmTree(0.88 + (i % 3) * 0.18);
-            palm.position.set(px, 0.1, pz);
-            palm.rotation.y = i * 1.1;
-            this.root.add(palm);
-          } else {
-            const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.76, 0), bushMat);
-            bush.position.set(px, 0.42, pz);
-            bush.castShadow = true;
-            this.root.add(bush);
-          }
-        }
-        const rx = isl.x + Math.cos(ang + 0.25) * (isl.rx * 0.62);
-        const rz = isl.z + Math.sin(ang + 0.25) * (isl.rz * 0.62);
-        if (i % 3 === 0 && isClearOfBoard(rx, rz, 3.2, true)) {
-          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85 + (i % 2) * 0.28, 0), rockMat);
-          rock.position.set(rx, 0.16, rz);
-          rock.castShadow = true;
-          this.root.add(rock);
+        if (isClearOfBoard(px, pz, 3.05, true)) {
+          const palm = createPalmTree(0.84 + (i % 3) * 0.19);
+          palm.position.set(px, isl.topY - 0.04, pz);
+          palm.rotation.y = i * 1.15;
+          palm.rotation.z = ((i % 3) - 1) * 0.08;
+          this.root.add(palm);
+          if (palm.userData?.crown) this.swayingPalms.push({ crown: palm.userData.crown, phase: i * 1.1 + isl.x * 0.1, amp: 0.055 });
         }
       }
     }
@@ -1163,17 +1361,39 @@ export class BoardScene {
       }
     }
 
-    // Osmiúhelníková kamenná políčka s ostrým 256×256 malovaným emblémem (bez rozmazaných emoji!)
+    // Zkosená 3D osmiúhelníková políčka s podkladovým stínem (1 InstancedMesh draw call)
     const padGeo = new THREE.CylinderGeometry(1.24, 1.38, 0.34, 8);
+    const bevelGeo = new THREE.CylinderGeometry(1.34, 1.48, 0.14, 8);
+    const bevelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55, metalness: 0.1 });
     const rimGeo = new THREE.TorusGeometry(1.24, 0.095, 6, 8);
-    for (const tile of BOARD_TILES) {
+    const tileShadowIm = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(1.56, 10),
+      new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.3, depthWrite: false }),
+      BOARD_TILES.length
+    );
+    tileShadowIm.frustumCulled = false;
+    const shDummy = new THREE.Object3D();
+
+    for (let ti = 0; ti < BOARD_TILES.length; ti++) {
+      const tile = BOARD_TILES[ti];
       const info = TILE_TYPES[tile.type] || TILE_TYPES.keys;
       const g = new THREE.Group();
       g.position.set(tile.x, tile.y - 0.17, tile.z);
 
+      shDummy.position.set(tile.x, tile.y - 0.33, tile.z);
+      shDummy.rotation.set(-Math.PI / 2, 0, 0);
+      shDummy.scale.setScalar(1);
+      shDummy.updateMatrix();
+      tileShadowIm.setMatrixAt(ti, shDummy.matrix);
+
+      const bevel = new THREE.Mesh(bevelGeo, bevelMat);
+      bevel.position.y = -0.14;
+      bevel.receiveShadow = true;
+      g.add(bevel);
+
       const pad = new THREE.Mesh(
         padGeo,
-        new THREE.MeshStandardMaterial({ color: info.color, roughness: 0.4, metalness: 0.12 })
+        new THREE.MeshStandardMaterial({ color: info.color, roughness: 0.36, metalness: 0.14 })
       );
       pad.receiveShadow = true;
       pad.castShadow = true;
@@ -1218,6 +1438,8 @@ export class BoardScene {
         this.root.add(cannon);
       }
     }
+    tileShadowIm.instanceMatrix.needsUpdate = true;
+    this.root.add(tileShadowIm);
 
     // Truhla s pohárem
     this.chest = createChestMesh();
@@ -2084,20 +2306,21 @@ export class BoardScene {
 
     this.clouds?.userData?.update(dt, elapsed);
 
-    if (this.waterTex) {
-      this.waterTex.offset.x += dt * 0.03;
-      this.waterTex.offset.y += dt * 0.015;
-    }
+    for (const wm of this.waterMaterials) updateWaterMaterial(wm, elapsed);
     if (this.lavaTex) {
       this.lavaTex.offset.x -= dt * 0.04;
       this.lavaTex.offset.y += dt * 0.025;
     }
-    if (this.ocean) {
-      this.ocean.position.y = -1.35 + Math.sin(elapsed * 1.1) * 0.1;
+    for (const p of this.swayingPalms) {
+      p.crown.rotation.z = Math.sin(elapsed * 1.45 + p.phase) * p.amp;
+      p.crown.rotation.x = Math.cos(elapsed * 1.05 + p.phase) * (p.amp * 0.65);
     }
-    if (this.foamRing) {
-      const s = 1 + Math.sin(elapsed * 1.4) * 0.02;
-      this.foamRing.scale.set(s, s, 1);
+    for (const lp of this.lilyPads) {
+      lp.mesh.position.y = lp.baseY + Math.sin(elapsed * 1.8 + lp.phase) * 0.02;
+      lp.mesh.rotation.z = lp.baseRot + Math.sin(elapsed * 0.7 + lp.phase) * 0.06;
+    }
+    for (const rd of this.reeds) {
+      rd.mesh.rotation.z = Math.sin(elapsed * 1.9 + rd.phase) * 0.075;
     }
     if (this.ship) {
       this.ship.position.y = -1.1 + Math.sin(elapsed * 1.6) * 0.18;
@@ -2119,11 +2342,30 @@ export class BoardScene {
       u.wR.rotation.y = -flap;
     }
 
-    // Kouř ze sopky
+    // Kouř a jiskry ze správného vrcholu sopky (vx, 7.6, vz)
     this.smokeTimer -= dt;
     if (this.smokeTimer <= 0) {
-      this.smokeTimer = 0.7;
-      this.particles.spawnBurst({ x: 0, y: 6.9, z: 0 }, [0x334155, 0x475569, 0xf97316], 2, 2.2, 1.3, -2.6);
+      this.smokeTimer = 0.45;
+      const vx = BOARD_LANDMARKS.volcano.x;
+      const vz = BOARD_LANDMARKS.volcano.z;
+      this.particles.spawnSmoke({ x: vx, y: 7.7, z: vz }, { count: 2, color: [0x64748b, 0x94a3b8], scale: 1.55, rise: 2.9 });
+      if (Math.random() < 0.7) {
+        this.particles.spawnSparks({ x: vx, y: 7.55, z: vz }, [0xf97316, 0xfef08a], 2, 4.2);
+      }
+    }
+
+    // Stoupající zlaté třpytky nad aktivní Truhlou s pohárem
+    this.chestSparkleTimer -= dt;
+    if (!isLobby && this.chest && this.chestSparkleTimer <= 0) {
+      this.chestSparkleTimer = 0.36;
+      this.particles.spawnSparkle({ x: this.chest.position.x, y: this.chest.position.y + 1.15, z: this.chest.position.z }, { count: 3, spread: 0.9, rise: 2.8 });
+    }
+
+    // Jemná fialovo-modrá magická záře nad Hřbitovem
+    this.graveSparkleTimer -= dt;
+    if (!isLobby && this.graveyardProp && this.graveSparkleTimer <= 0) {
+      this.graveSparkleTimer = 0.65;
+      this.particles.spawnSparkle({ x: this.graveyardProp.position.x, y: this.graveyardProp.position.y + 0.6, z: this.graveyardProp.position.z }, { colors: [0xa78bfa, 0x818cf8, 0x38bdf8], count: 2, spread: 1.5, rise: 1.9 });
     }
 
     // Plameny pochodní

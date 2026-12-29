@@ -30,7 +30,7 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.16;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0c4a6e);
@@ -115,7 +115,9 @@ export class SceneManager {
   }
 
   showBoard() {
-    this.hemiLight.intensity = 0.95;
+    this.hemiLight.color.setHex(0xe0f2fe);
+    this.hemiLight.groundColor.setHex(0x4d7c0f);
+    this.hemiLight.intensity = 1.05;
     this.boardRoot.visible = true;
     this.minigameRoot.visible = false;
   }
