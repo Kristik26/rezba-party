@@ -5,13 +5,14 @@ import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
- * Minihra 8: Červená, zelená... BUM! (Maraton 96 m!)
+ * Minihra 8: Červená, zelená... BUM! (Maraton 96 m — ovládání joystickem!)
  * - Obří trať 96 m (START_Z = 48 -> FINISH_Z = -48) s milníky 25 %, 50 %, 75 %
  * - Plovoucí 3D majákový dron nad tratí před hráčem vždy jasně ukazuje barvu světla
- * - Druhé tlačítko (altSeq): hod kamínkem po soupeři vpřed, který ho popostrčí!
+ * - Pohyb joystickem (WASD/šipky); pohyb na červenou vrátí hráče ZPĚT NA START!
+ * - Akční tlačítko (actionSeq): hod kamínkem po soupeři vpřed (zásah kamínkem NEVRACÍ na start!)
  */
 export function createRedGreen(ctx) {
-  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setRedGreenLabel, setAltCooldown, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setCooldown, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.0085, hemiSky: 0xdbeafe, hemiGround: 0x166534, sunColor: 0xfef3c7, sunIntensity: 1.65 });
 
   root.add(createSkyDome("tropical"));
@@ -19,6 +20,7 @@ export function createRedGreen(ctx) {
   const START_Z = 48.0;
   const FINISH_Z = -48.0;
   const TRACK_W = 18.0;
+  const MOVE_SPEED = 7.4;
 
   // Maratonská trať 96 m
   const track = new THREE.Mesh(
@@ -91,7 +93,7 @@ export function createRedGreen(ctx) {
   finishLine.position.set(0, 0.04, FINISH_Z);
   root.add(finishLine);
 
-  // Obří strážný robot (semafor) v cíli (zvětšen 1.45× pro 96m trať!)
+  // Obří strážný robot (semafor) v cíli
   const guardian = new THREE.Group();
   guardian.position.set(0, 0, FINISH_Z - 3.6);
   guardian.scale.setScalar(1.45);
@@ -114,7 +116,7 @@ export function createRedGreen(ctx) {
   guardian.add(gBody, gHead, signalLamp);
   root.add(guardian);
 
-  // Plovoucí 3D majákový dron sledující lokálního hráče (barva světla je vždy perfektně viditelná!)
+  // Plovoucí 3D majákový dron sledující lokálního hráče
   const droneGroup = new THREE.Group();
   const droneRing = new THREE.Mesh(
     new THREE.TorusGeometry(1.15, 0.14, 8, 22),
@@ -135,7 +137,18 @@ export function createRedGreen(ctx) {
   ids.forEach((id, i) => {
     const spread = Math.min(1.9, 14.5 / Math.max(2, ids.length));
     const x = (i - (ids.length - 1) / 2) * spread;
-    pStates[id] = { id, x, z: START_Z, speed: 0, stun: 0, finishedAt: null, pebCd: 0, lastAltSeq: 0, botHold: true };
+    pStates[id] = {
+      id,
+      startX: x,
+      x,
+      z: START_Z,
+      yaw: Math.PI,
+      speed: 0,
+      stun: 0,
+      finishedAt: null,
+      pebCd: 0,
+      lastActionSeq: 0,
+    };
     const m = createCharacterMesh(players[id].avatar);
     m.position.set(x, 0, START_Z);
     m.rotation.y = Math.PI;
@@ -185,41 +198,36 @@ export function createRedGreen(ctx) {
         if (lightTimer <= 0) {
           if (light === "green") {
             light = "orange";
-            lightTimer = 0.7;
+            lightTimer = 0.75;
             sfx.playClick();
           } else if (light === "orange") {
             light = "red";
             lightTimer = 1.6 + Math.random() * 1.1;
-            redGrace = 0.22;
+            redGrace = 0.28;
             sfx.playBuzzer();
           } else {
             light = "green";
-            lightTimer = 2.1 + Math.random() * 1.5;
+            lightTimer = 2.2 + Math.random() * 1.4;
             sfx.playCountdown(true);
           }
         }
 
-        // Update kamínků
+        // Update kamínků — zásah kamínkem popostrčí soupeře, ale NIKDY nevrací na start na červenou!
         for (let i = pebbles.length - 1; i >= 0; i--) {
           const pb = pebbles[i];
           pb.t += dt;
           if (pb.t >= pb.dur) {
             const victim = pStates[pb.targetId];
-            if (victim && victim.finishedAt === null && victim.stun <= 0) {
-              victim.z = Math.max(FINISH_Z, victim.z - 0.9);
-              victim.speed = 6.6;
-              flashCharacterHit(meshes[victim.id], 0.2);
-              particles.spawnSparks({ x: victim.x, y: 1.0, z: victim.z }, 0xcbd5e1, 8, 6);
-              spawnPopup?.(victim.x, 2.1, victim.z, "🪨 AU!", { color: "#e2e8f0" });
+            if (victim && victim.finishedAt === null) {
+              const lateral = (Math.random() < 0.5 ? -1 : 1) * 0.75;
+              victim.x = clamp(victim.x + lateral, -TRACK_W / 2 + 0.9, TRACK_W / 2 - 0.9);
+              victim.z = clamp(victim.z + 1.1, FINISH_Z, START_Z);
+              victim.stun = Math.max(victim.stun, 0.45);
+              victim.speed = 0;
+              flashCharacterHit(meshes[victim.id], 0.24);
+              particles.spawnSparks({ x: victim.x, y: 1.0, z: victim.z }, 0xcbd5e1, 10, 6.5);
+              spawnPopup?.(victim.x, 2.15, victim.z, "🪨 AU!", { color: "#e2e8f0" });
               sfx.playHit();
-              if (light === "red" && redGrace <= 0) {
-                victim.z = Math.min(START_Z, victim.z + 6.5);
-                victim.stun = 0.85;
-                particles.spawnExplosion({ x: victim.x, y: 1.1, z: victim.z }, { radius: 0.95, count: 18 });
-                spawnShockwave?.({ x: victim.x, y: 0, z: victim.z }, { color: 0xef4444, maxR: 3.4, duration: 0.35 });
-                spawnPopup?.(victim.x, 2.3, victim.z, "🚨 POHYB!", { color: "#fca5a5" });
-                sfx.playExplosion();
-              }
             }
             pebbles.splice(i, 1);
           }
@@ -230,25 +238,35 @@ export function createRedGreen(ctx) {
           ps.pebCd = Math.max(0, ps.pebCd - dt);
           ps.stun = Math.max(0, ps.stun - dt);
           const isBot = players[ps.id]?.isBot;
-          let hold = false;
+          let dx = 0;
+          let dy = 0;
           let throwPeb = false;
 
           if (isBot) {
-            if (light === "green") hold = true;
-            else if (light === "orange") hold = Math.random() < 0.2;
-            else hold = Math.random() < dt * 0.2;
-            if (light === "red" && ps.pebCd <= 0 && Math.random() < dt * 0.35) throwPeb = true;
+            if (light === "green") {
+              dy = -1;
+              dx = Math.sin(elapsed * 1.4 + ps.startX) * 0.16;
+            } else if (light === "orange") {
+              dy = Math.random() < 0.08 ? -0.5 : 0;
+            } else if (redGrace <= 0 && Math.random() < dt * 0.16) {
+              // Občas bot uklouzne na červenou, aby šlo vidět reset na start
+              dy = -0.8;
+            }
+            if (light === "red" && ps.pebCd <= 0 && Math.random() < dt * 0.28) throwPeb = true;
           } else {
-            const inp = inputs[ps.id] || { action: false, altSeq: 0 };
-            hold = Boolean(inp.action);
-            if ((inp.altSeq || 0) > ps.lastAltSeq) {
-              ps.lastAltSeq = inp.altSeq;
+            const inp = inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 };
+            dx = Number(inp.dx) || 0;
+            dy = Number(inp.dy) || 0;
+            if ((inp.actionSeq || 0) > ps.lastActionSeq) {
+              ps.lastActionSeq = inp.actionSeq;
               throwPeb = true;
             }
           }
 
           if (throwPeb && ps.pebCd <= 0) {
-            const ahead = Object.values(pStates).filter((o) => o.id !== ps.id && o.finishedAt === null).sort((a, b) => a.z - b.z)[0];
+            const ahead = Object.values(pStates)
+              .filter((o) => o.id !== ps.id && o.finishedAt === null)
+              .sort((a, b) => a.z - b.z)[0];
             if (ahead) {
               ps.pebCd = 3.5;
               pebbles.push({ id: seq++, fromId: ps.id, targetId: ahead.id, sx: ps.x, sz: ps.z, ex: ahead.x, ez: ahead.z, t: 0, dur: 0.42 });
@@ -261,20 +279,33 @@ export function createRedGreen(ctx) {
             continue;
           }
 
-          if (hold) {
+          const mag = Math.hypot(dx, dy);
+          if (mag > 0.14) {
             if (light === "red" && redGrace <= 0) {
-              ps.z = Math.min(START_Z, ps.z + 6.5);
-              ps.stun = 0.85;
-              ps.speed = 0;
-              flashCharacterHit(meshes[ps.id], 0.35);
-              particles.spawnExplosion({ x: ps.x, y: 1.1, z: ps.z }, { radius: 1.0, count: 20 });
-              spawnShockwave?.({ x: ps.x, y: 0, z: ps.z }, { color: 0xef4444, maxR: 3.6, duration: 0.35 });
-              spawnPopup?.(ps.x, 2.3, ps.z, "🚨 POHYB!", { color: "#fca5a5" });
+              // Vlastní pohyb na červenou = okamžitý návrat zpět na START!
+              const caughtX = ps.x;
+              const caughtZ = ps.z;
+              flashCharacterHit(meshes[ps.id], 0.45);
+              particles.spawnExplosion({ x: caughtX, y: 1.1, z: caughtZ }, { radius: 1.1, count: 24 });
+              spawnShockwave?.({ x: caughtX, y: 0, z: caughtZ }, { color: 0xef4444, maxR: 3.8, duration: 0.38 });
+              spawnPopup?.(caughtX, 2.35, caughtZ, "🚨 POHYB! ZPĚT NA START!", { color: "#fca5a5" });
               sfx.playExplosion();
+
+              ps.x = ps.startX;
+              ps.z = START_Z;
+              ps.yaw = Math.PI;
+              ps.stun = 0.9;
+              ps.speed = 0;
+              particles.spawnBurst({ x: ps.x, y: 0.9, z: ps.z }, [0xef4444, 0xfef08a], 16, 7, 1.0);
               continue;
             }
-            ps.speed = 6.6;
-            ps.z = Math.max(FINISH_Z, ps.z - ps.speed * dt);
+            const nx = dx / Math.max(1, mag);
+            const ny = dy / Math.max(1, mag);
+            const spd = MOVE_SPEED * Math.min(1, mag);
+            ps.x = clamp(ps.x + nx * spd * dt, -TRACK_W / 2 + 0.9, TRACK_W / 2 - 0.9);
+            ps.z = clamp(ps.z + ny * spd * dt, FINISH_Z, START_Z);
+            ps.yaw = Math.atan2(nx, ny);
+            ps.speed = spd;
           } else {
             ps.speed = 0;
           }
@@ -286,7 +317,7 @@ export function createRedGreen(ctx) {
             return { finished: true };
           }
         }
-        ctx.setAltCooldown(pStates[myId] ? pStates[myId].pebCd / 3.5 : 0);
+        setCooldown?.(pStates[myId] ? pStates[myId].pebCd / 3.5 : 0);
       }
 
       // Vizuál semaforu i majákového dronu
@@ -295,13 +326,10 @@ export function createRedGreen(ctx) {
       droneLamp.material.color.setHex(lightHex);
       if (light === "green") {
         guardian.rotation.y = THREE.MathUtils.lerp(guardian.rotation.y, Math.PI, 0.14);
-        setRedGreenLabel("", "🟢 DRŽ = BĚŽ!");
       } else if (light === "orange") {
         guardian.rotation.y = THREE.MathUtils.lerp(guardian.rotation.y, Math.PI * 0.5, 0.18);
-        setRedGreenLabel("warn", "🟠 POZOR... PUSŤ!");
       } else {
         guardian.rotation.y = THREE.MathUtils.lerp(guardian.rotation.y, 0, 0.25);
-        setRedGreenLabel("stop", "🔴 STŮJ!!!");
       }
 
       const me = pStates[myId];
@@ -309,7 +337,7 @@ export function createRedGreen(ctx) {
       setPromptHtml(`
         <div class="mg-prompt-card" style="border-color:${light === "green" ? "#22c55e" : light === "orange" ? "#f97316" : "#ef4444"};">
           <div class="mg-prompt-q" style="margin:0;">
-            ${light === "green" ? "🟢 ZELENÁ — UTÍKEJ!" : light === "orange" ? "🟠 ORANŽOVÁ — BRZY STOP!" : "🔴 ČERVENÁ — ANI SE NEHNI!"} • ${myDist}/96 m
+            ${light === "green" ? "🟢 ZELENÁ — BĚŽ JOYSTICKEM!" : light === "orange" ? "🟠 ORANŽOVÁ — ZASTAVUJ!" : "🔴 ČERVENÁ — STŮJ! (Pohyb = START!)"} • ${myDist}/96 m
           </div>
         </div>
       `);
@@ -328,7 +356,7 @@ export function createRedGreen(ctx) {
         const ps = pStates[id];
         const m = meshes[id];
         m.position.set(ps.x, 0, ps.z);
-        m.rotation.y = Math.PI;
+        m.rotation.y = ps.yaw ?? Math.PI;
         animateCharacterMesh(m, dt, elapsed, {
           speed: ps.speed || 0,
           stunned: (ps.stun || 0) > 0,
@@ -354,7 +382,7 @@ export function createRedGreen(ctx) {
         players: Object.fromEntries(
           Object.entries(pStates).map(([id, p]) => [
             id,
-            { z: Number(p.z.toFixed(2)), spd: Number(p.speed.toFixed(1)), st: p.stun > 0 ? 1 : 0, f: p.finishedAt || 0, pc: Number(p.pebCd.toFixed(1)) },
+            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), y: Number((p.yaw ?? Math.PI).toFixed(2)), spd: Number(p.speed.toFixed(1)), st: p.stun > 0 ? 1 : 0, f: p.finishedAt || 0, pc: Number(p.pebCd.toFixed(1)) },
           ])
         ),
       };
@@ -369,13 +397,21 @@ export function createRedGreen(ctx) {
         for (const [id, sp] of Object.entries(snap.players)) {
           const ps = pStates[id];
           if (!ps) continue;
-          ps.z += (sp.z - ps.z) * 0.45;
+          if (sp.x !== undefined) ps.x += (sp.x - ps.x) * 0.45;
+          // Při prudkém skoku zpět na START okamžitě snapnout pozici
+          if (Math.abs(sp.z - ps.z) > 10) {
+            ps.z = sp.z;
+            if (sp.x !== undefined) ps.x = sp.x;
+          } else {
+            ps.z += (sp.z - ps.z) * 0.45;
+          }
+          if (sp.y !== undefined) ps.yaw = sp.y;
           ps.speed = sp.spd || 0;
           ps.stun = sp.st ? 0.25 : 0;
           ps.finishedAt = sp.f > 0 ? sp.f : null;
           ps.pebCd = sp.pc || 0;
         }
-        ctx.setAltCooldown(pStates[myId] ? pStates[myId].pebCd / 3.5 : 0);
+        setCooldown?.(pStates[myId] ? pStates[myId].pebCd / 3.5 : 0);
       }
     },
 

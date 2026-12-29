@@ -1884,36 +1884,144 @@ html, body {
 .toast.error { border-color: #ef4444; color: #fecaca; }
 .toast.success { border-color: #22c55e; color: #bbf7d0; }
 
-/* Landscape tweaks for phones */
+.waiting-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.waiting-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mg-intro-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Landscape tweaks for phones (primary 8-player mobile target: 844×390 / 812×375) */
 @media (orientation: landscape) and (max-height: 520px) {
-  .lobby-shell { max-width: 680px; padding: 8px 12px; max-height: 100dvh; overflow-y: auto; }
+  #lobby-layer {
+    padding: calc(var(--safe-top) + 6px) calc(var(--safe-right) + 10px) calc(var(--safe-bottom) + 6px) calc(var(--safe-left) + 10px);
+    overflow-y: auto;
+  }
+  .lobby-shell {
+    max-width: min(98vw, 820px);
+    min-height: calc(100dvh - 12px);
+    padding: 4px 6px;
+    gap: 6px;
+    margin: 0 auto;
+    justify-content: space-between;
+  }
+  .brand-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0;
+  }
+  .brand-badge { margin-bottom: 0; font-size: 11px; padding: 3px 10px; white-space: nowrap; }
+  .room-code-box { padding: 4px 10px; gap: 10px; flex: 1; max-width: 390px; }
+  .room-code-val { font-size: 20px; letter-spacing: 0.16em; }
+  .waiting-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .waiting-grid .card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+    padding: 8px 10px;
+    border-radius: 14px;
+  }
+  .waiting-grid .card-title { margin-bottom: 6px; font-size: 12px; }
+  .waiting-grid .player-list { flex: 1 1 auto; max-height: none; min-height: 0; gap: 4px; }
+  .waiting-grid .player-row { padding: 4px 7px; gap: 7px; }
+  .waiting-grid .player-row .p-av { width: 28px; height: 28px; }
+  .waiting-grid .player-row .av-portrait { width: 28px !important; height: 28px !important; }
+  .waiting-grid .player-row .p-name { font-size: 12.5px; }
+  .waiting-grid .field-label { font-size: 10.5px; margin-bottom: 3px; }
+  .waiting-grid .seg-group { padding: 2px; gap: 4px; margin-bottom: 6px !important; }
+  .waiting-grid .seg-btn { padding: 5px 6px; font-size: 11px; }
+  .waiting-grid .select-input { padding: 6px 8px; font-size: 12px; }
+  .waiting-actions {
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 8px;
+  }
+  .waiting-actions #btn-toggle-ready { width: auto; flex: 1; padding: 9px 12px; font-size: 13px; }
+  .waiting-actions .btn-row { flex: 1.35; gap: 6px; }
+  .waiting-actions .btn { padding: 9px 12px; font-size: 13px; }
+  .lobby-shell .hint-line { font-size: 10.5px; margin: 0; line-height: 1.2; }
   .avatar-grid { grid-template-columns: repeat(8, 1fr); }
   .brand-title { font-size: 28px; }
+
   .mg-intro-overlay { padding: 8px; }
-  .mg-intro-card { max-width: 520px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 12px 16px; border-radius: 18px; }
-  .mg-intro-icon { font-size: 30px; }
-  .mg-intro-title { font-size: 20px; margin: 2px 0 4px; }
-  .mg-intro-desc { font-size: 12.5px; line-height: 1.35; margin: 0 0 8px; }
-  .mg-intro-ctrl { font-size: 11px; padding: 4px 10px; }
-  .mg-ready-header { margin-top: 8px; }
-  .mg-ready-list { margin: 6px 0 8px; }
-  #mg-ready-btn { padding: 9px 14px; font-size: 14px; }
-  .results-card, .modal-card { max-height: calc(100dvh - 16px); overflow-y: auto; padding: 12px 14px; }
-  .pp-lb-wrap { max-width: min(245px, 52vw); gap: 4px; }
+  .mg-intro-card { max-width: min(94vw, 590px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 10px 14px; border-radius: 18px; }
+  .mg-intro-icon { font-size: 26px; }
+  .mg-intro-title { font-size: 19px; margin: 2px 0 4px; }
+  .mg-intro-dur { font-size: 11px; padding: 1px 8px; margin-bottom: 5px; }
+  .mg-intro-desc { font-size: 12px; line-height: 1.3; margin: 0 0 6px; }
+  .mg-intro-ctrl { font-size: 11px; padding: 3px 10px; margin-bottom: 6px; }
+  .mg-ready-header { margin-top: 4px; font-size: 11px; }
+  .mg-ready-list { margin: 4px 0 8px; max-height: 76px; gap: 4px; }
+  .mg-intro-actions { flex-direction: row-reverse; gap: 8px; align-items: center; }
+  #mg-ready-btn { padding: 9px 14px; font-size: 14px; flex: 1; }
+  #mg-intro-exit { width: auto; flex: 0.36; margin-top: 0 !important; padding: 9px 10px; }
+
+  .mg-bar .hud-pill { font-size: 11px; padding: 3px 9px; }
+  .mg-bar .hud-icon-btn { width: 28px; height: 28px; font-size: 13px; }
+  .mg-timer { font-size: 15px; padding: 2px 10px; min-width: 50px; }
+  .mg-scores { gap: 4px; padding: 1px 4px 3px; }
+  .mg-score-chip { font-size: 10px; padding: 1px 7px 1px 2px; gap: 4px; }
+  .mg-prompt-card { padding: 4px 10px; border-radius: 12px; }
+  .mg-prompt-q { font-size: 12.5px; margin-bottom: 2px; }
+
+  .results-card, .modal-card { max-width: min(94vw, 660px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 10px 14px; }
+  .results-title { font-size: 20px; }
+  .results-sub { font-size: 11.5px; margin-bottom: 8px; }
+  .standing-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .standing-row { padding: 5px 8px; gap: 7px; }
+  .standing-name { font-size: 12.5px; }
+  .standing-reward { font-size: 12.5px; }
+
+  .pp-lb-wrap { max-width: min(240px, 38vw); gap: 4px; }
   .pp-lb-toggle { font-size: 11px; padding: 3px 9px; min-height: 26px; }
-  .pp-leaderboard { min-width: 184px; max-width: min(245px, 52vw); max-height: calc(100dvh - 134px); gap: 5px; }
-  .pp-card { border-left-width: 7px; padding: 5px 10px; border-radius: 5px 11px 11px 5px; }
-  .pp-row-top { font-size: 15px; gap: 8px; }
-  .pp-rank, .pp-keys, .pp-hp { font-size: 14px; }
-  .pp-row-bot { gap: 7px; margin-top: 4px; }
-  .pp-pips { font-size: 13px; gap: 2px; }
-  .pp-hp { padding: 2px 7px; min-width: 38px; border-radius: 6px; }
-  .joystick-zone { width: 48%; height: 58%; }
-  .action-btn { width: 80px; height: 80px; }
-  .alt-action-btn { width: 64px; height: 64px; }
-  .action-zone { gap: 8px; right: calc(var(--safe-right) + 12px); bottom: calc(var(--safe-bottom) + 18px); }
-  .joystick-base { width: 108px; height: 108px; margin-left: -54px; margin-top: -54px; }
-  .reflex-btn { height: 86px; font-size: 24px; }
+  .pp-leaderboard { min-width: 176px; max-width: min(230px, 36vw); max-height: calc(100dvh - 102px); gap: 4px; }
+  .pp-card { border-left-width: 6px; padding: 3px 8px; border-radius: 5px 10px 10px 5px; }
+  .pp-row-top { font-size: 13px; gap: 6px; }
+  .pp-rank, .pp-keys, .pp-hp { font-size: 12px; }
+  .pp-row-bot { gap: 6px; margin-top: 2px; }
+  .pp-pips { font-size: 11px; gap: 1px; }
+  .pp-hp { padding: 1px 6px; min-width: 32px; border-radius: 5px; }
+  .pp-top-right { gap: 3px; }
+  .pp-turn-pill { font-size: 10px; padding: 2px 8px; }
+  .pp-icon-row .hud-icon-btn { width: 28px; height: 28px; font-size: 13px; }
+  .cam-btn { width: 26px; height: 26px; font-size: 12px; }
+  .board-actions .btn { padding: 9px 12px; font-size: 14px; }
+  .hotbar-slot { width: 36px; height: 36px; font-size: 18px; }
+  .order-roll-box { max-width: 560px; padding: 8px 10px; gap: 6px; }
+  .order-roll-list { max-height: 76px; }
+  .chest-dialog, .reaper-dialog { max-width: 440px; padding: 8px 10px; gap: 6px; }
+  .event-banner { top: 16%; padding: 8px 14px; }
+
+  .joystick-zone { width: 46%; height: 62%; }
+  .joystick-hint { width: 72px; height: 72px; left: calc(var(--safe-left) + 16px); bottom: calc(var(--safe-bottom) + 16px); font-size: 18px; }
+  .action-btn { width: 74px; height: 74px; }
+  .alt-action-btn { width: 58px; height: 58px; }
+  .action-zone { gap: 8px; right: calc(var(--safe-right) + 14px); bottom: calc(var(--safe-bottom) + 14px); }
+  .joystick-base { width: 104px; height: 104px; margin-left: -52px; margin-top: -52px; }
+  .reflex-btn { height: 82px; font-size: 22px; }
+  .sg-wrap { padding: calc(var(--safe-top) + 64px) 12px calc(var(--safe-bottom) + 10px); }
+  .sg-stage { height: min(72dvh, 270px); }
+  .gn-dial { width: min(46vw, 54dvh, 210px); height: min(46vw, 54dvh, 210px); }
 }
 
 /* ===== Custom Minigame Overlay (#14 Dark Hunt, #19 Shooting Gallery, #20 Golden Notch) ===== */

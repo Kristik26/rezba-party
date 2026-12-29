@@ -255,37 +255,41 @@ export class LobbyUI {
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">
-            <span>Hráči (${players.length}/8) • Ready ${readyCount}/${players.length}</span>
-            ${isHost && players.length < 8 ? `<button id="btn-add-bot" class="btn btn-gold btn-sm" type="button">+ Přidat bota</button>` : ""}
-          </div>
-          <div class="player-list">${playerRows}</div>
-        </div>
-
-        <div class="card">
-          <div class="card-title"><span>Nastavení hry</span></div>
-          <label class="field-label">Režim</label>
-          <div class="seg-group" style="margin-bottom:10px;">
-            <button class="seg-btn ${settings.mode === "board" ? "active" : ""}" data-mode="board" ${isHost ? "" : "disabled"}>🏝️ Mapa + Minihry</button>
-            <button class="seg-btn ${settings.mode === "tournament" ? "active" : ""}" data-mode="tournament" ${isHost ? "" : "disabled"}>🏆 Turnaj miniher</button>
+        <div class="waiting-grid">
+          <div class="card">
+            <div class="card-title">
+              <span>Hráči (${players.length}/8) • Ready ${readyCount}/${players.length}</span>
+              ${isHost && players.length < 8 ? `<button id="btn-add-bot" class="btn btn-gold btn-sm" type="button">+ Přidat bota</button>` : ""}
+            </div>
+            <div class="player-list">${playerRows}</div>
           </div>
 
-          ${goalSelectorHtml}
+          <div class="card">
+            <div class="card-title"><span>Nastavení hry</span></div>
+            <label class="field-label">Režim</label>
+            <div class="seg-group" style="margin-bottom:10px;">
+              <button class="seg-btn ${settings.mode === "board" ? "active" : ""}" data-mode="board" ${isHost ? "" : "disabled"}>🏝️ Mapa + Minihry</button>
+              <button class="seg-btn ${settings.mode === "tournament" ? "active" : ""}" data-mode="tournament" ${isHost ? "" : "disabled"}>🏆 Turnaj miniher</button>
+            </div>
 
-          <label class="field-label" for="mg-select">Výběr minihry</label>
-          <select id="mg-select" class="select-input" ${isHost ? "" : "disabled"}>${mgOptions}</select>
+            ${goalSelectorHtml}
+
+            <label class="field-label" for="mg-select">Výběr minihry</label>
+            <select id="mg-select" class="select-input" ${isHost ? "" : "disabled"}>${mgOptions}</select>
+          </div>
         </div>
 
-        <button id="btn-toggle-ready" class="btn ${me?.ready ? "btn-ghost" : "btn-success"} btn-block" type="button">
-          ${me?.ready ? "⬜ Zrušit READY" : "✅ JSEM READY!"}
-        </button>
+        <div class="waiting-actions">
+          <button id="btn-toggle-ready" class="btn ${me?.ready ? "btn-ghost" : "btn-success"} btn-block" type="button">
+            ${me?.ready ? "⬜ Zrušit READY" : "✅ JSEM READY!"}
+          </button>
 
-        <div class="btn-row">
-          <button id="btn-leave-room" class="btn btn-ghost" type="button">← Odejít</button>
-          ${isHost
-            ? `<button id="btn-start-game" class="btn btn-primary" type="button" ${allReady ? "" : "disabled"}>🚀 SPUSTIT HRU</button>`
-            : `<button class="btn btn-ghost" type="button" disabled>Čekám na hostitele...</button>`}
+          <div class="btn-row">
+            <button id="btn-leave-room" class="btn btn-ghost" type="button">← Odejít</button>
+            ${isHost
+              ? `<button id="btn-start-game" class="btn btn-primary" type="button" ${allReady ? "" : "disabled"}>🚀 SPUSTIT HRU</button>`
+              : `<button class="btn btn-ghost" type="button" disabled>Čekám na hostitele...</button>`}
+          </div>
         </div>
         ${players.length < 2
           ? `<p class="hint-line">Přidej alespoň 1 bota nebo pozvi kamaráda!</p>`

@@ -101,6 +101,47 @@ export class MinigameManager {
     this._myId = null;
     this._isHost = false;
     this._scoresHidden = false;
+    this._lastHudMode = "";
+    this._lastScores = [];
+    this._lastPromptHtml = "";
+    this._lastScoresHtml = "";
+    this._lastCountdownHtml = "";
+
+    // Delegované kliknutí na HUD — tlačítka nikdy nezmizí pod prstem při aktualizaci skóre!
+    this.hudEl?.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      if (btn.id === "mg-ready-btn") {
+        this.toggleIntroReady();
+      } else if (btn.id === "mg-intro-exit" || btn.id === "btn-mg-exit") {
+        sfx.playClick();
+        this.onLeaveMatch?.();
+      } else if (btn.id === "btn-mg-scores") {
+        sfx.playClick();
+        this._scoresHidden = !this._scoresHidden;
+        this._syncScoresVisibility();
+      } else if (btn.id === "btn-mg-music") {
+        bgm.toggleMute();
+        btn.textContent = bgm.isMuted() ? "🔇" : "🎵";
+        btn.title = bgm.isMuted() ? "Zapnout hudbu" : "Ztlumit hudbu";
+      } else if (btn.id === "btn-mg-fs") {
+        await toggleFullscreen();
+        btn.textContent = isFullscreen() ? "🗗" : "⛶";
+      }
+    });
+  }
+
+  _syncScoresVisibility() {
+    const scBtn = this.hudEl?.querySelector("#btn-mg-scores");
+    const scEl = this.hudEl?.querySelector(".mg-scores");
+    if (scBtn) {
+      scBtn.textContent = this._scoresHidden ? "👁️" : "📊";
+      scBtn.style.opacity = this._scoresHidden ? "0.65" : "";
+      scBtn.style.borderColor = this._scoresHidden ? "" : "rgba(250,204,21,0.6)";
+    }
+    if (scEl) {
+      scEl.classList.toggle("hidden", this._scoresHidden || !this._lastScoresHtml);
+    }
   }
 
   start(mgId, playersMap, { isHost, myId, round = 1, totalRounds = 5 }) {
@@ -128,6 +169,11 @@ export class MinigameManager {
     this.inputs = {};
     this._scoresHidden = false;
     this._lastHudKey = "";
+    this._lastHudMode = "";
+    this._lastScores = [];
+    this._lastPromptHtml = "";
+    this._lastScoresHtml = "";
+    this._lastCountdownHtml = "";
 
     this.sm.clearMinigame();
     this.particles.clear();
@@ -402,21 +448,20 @@ export class MinigameManager {
             <div class="mg-intro-ctrl">${this.meta.ctrlHint}</div>
             <div class="mg-ready-header">Připraveno: <b>${readyCount} / ${playerList.length}</b></div>
             <div class="mg-ready-list">${chipsHtml}</div>
-            <button id="mg-ready-btn" class="btn ${this._myIntroReady ? "btn-ghost" : "btn-success"} btn-block" type="button">
-              ${this._myIntroReady ? "⏳ ČEKÁM NA OSTATNÍ... (Zrušit)" : "✅ JSEM READY!"}
-            </button>
-            <button id="mg-intro-exit" class="btn btn-ghost btn-sm btn-block" style="margin-top:8px;" type="button">🏠 Do menu</button>
+            <div class="mg-intro-actions">
+              <button id="mg-ready-btn" class="btn ${this._myIntroReady ? "btn-ghost" : "btn-success"} btn-block" type="button">
+                ${this._myIntroReady ? "⏳ ČEKÁM NA OSTATNÍ... (Zrušit)" : "✅ JSEM READY!"}
+              </button>
+              <button id="mg-intro-exit" class="btn btn-ghost btn-sm btn-block" style="margin-top:8px;" type="button">🏠 Do menu</button>
+            </div>
           </div>
         </div>
       `;
-      this.hudEl.querySelector("#mg-ready-btn")?.addEventListener("click", () => this.toggleIntroReady());
-      this.hudEl.querySelector("#mg-intro-exit")?.addEventListener("click", () => {
-        sfx.playClick();
-        this.onLeaveMatch?.();
-      });
+      this._lastHudMode = "intro";
       return;
     }
 
+    this._lastScores = scores;
     const countNum = this.phase === "countdown" ? Math.max(1, Math.min(3, Math.ceil(this._countLeft))) : 0;
     const goFlag = this.phase === "playing" && this._goFlashLeft > 0 ? 1 : 0;
     const timerSec = Math.ceil(Math.max(0, this.timer));
@@ -433,56 +478,70 @@ export class MinigameManager {
       })
       .join("");
 
-    const key = `${this.phase}|${countNum}|${goFlag}|${timerSec}|${urgent}|${bgm.isMuted()}|${this._scoresHidden}|${scoreChips}|${this.promptHtml}`;
-    if (key === this._lastHudKey) return;
-    this._lastHudKey = key;
-
-    const prevScoreScroll = this.hudEl.querySelector(".mg-scores")?.scrollLeft || 0;
-
     const countdownHtml = countNum > 0
       ? `<div class="mg-countdown-banner"><div class="mg-countdown-num c-${countNum}">${countNum}</div></div>`
       : goFlag
       ? `<div class="mg-countdown-banner"><div class="mg-countdown-num c-go">START!</div></div>`
       : "";
 
-    this.hudEl.innerHTML = `
-      <div class="mg-top">
-        <div class="mg-bar">
-          <div class="hud-pill">${this.meta.icon} ${this.meta.name}</div>
-          <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
-            <div class="mg-timer ${urgent ? "urgent" : ""}">${timerLabel}</div>
-            ${scoreChips ? `<button id="btn-mg-scores" class="hud-icon-btn" type="button" title="Skrýt / zobrazit skóre hráčů" style="${this._scoresHidden ? "opacity:0.65;" : "border-color:rgba(250,204,21,0.6);"}">${this._scoresHidden ? "👁️" : "📊"}</button>` : ""}
-            <button id="btn-mg-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
-            ${canFullscreen() ? `<button id="btn-mg-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
-            <button id="btn-mg-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
+    // Vytvoř kostru HUD jen jednou (tlačítka v .mg-bar zůstanou trvale v DOM!)
+    if (this._lastHudMode !== "play" || !this.hudEl.querySelector(".mg-bar")) {
+      this._lastHudMode = "play";
+      this._lastPromptHtml = "";
+      this._lastScoresHtml = "";
+      this._lastCountdownHtml = "";
+      this.hudEl.innerHTML = `
+        <div class="mg-top">
+          <div class="mg-bar">
+            <div class="hud-pill">${this.meta.icon} ${this.meta.name}</div>
+            <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
+              <div class="mg-timer ${urgent ? "urgent" : ""}">${timerLabel}</div>
+              <button id="btn-mg-scores" class="hud-icon-btn" type="button" title="Skrýt / zobrazit skóre hráčů" style="${this._scoresHidden ? "opacity:0.65;" : "border-color:rgba(250,204,21,0.6);"}">${this._scoresHidden ? "👁️" : "📊"}</button>
+              <button id="btn-mg-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
+              ${canFullscreen() ? `<button id="btn-mg-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
+              <button id="btn-mg-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
+            </div>
           </div>
+          <div id="mg-prompt-slot"></div>
+          <div class="mg-scores hidden"></div>
         </div>
-        ${this.promptHtml || ""}
-        ${scoreChips && !this._scoresHidden ? `<div class="mg-scores">${scoreChips}</div>` : ""}
-      </div>
-      ${countdownHtml}
-    `;
-    const scEl = this.hudEl.querySelector(".mg-scores");
-    if (scEl && prevScoreScroll > 0) scEl.scrollLeft = prevScoreScroll;
-    this.hudEl.querySelector("#btn-mg-scores")?.addEventListener("click", () => {
-      sfx.playClick();
-      this._scoresHidden = !this._scoresHidden;
-      this._lastHudKey = "";
-      this._renderHud(null, null, scores);
-    });
-    this.hudEl.querySelector("#btn-mg-music")?.addEventListener("click", () => {
-      bgm.toggleMute();
-      this._lastHudKey = "";
-      this._renderHud(null, null, scores);
-    });
-    this.hudEl.querySelector("#btn-mg-fs")?.addEventListener("click", async () => {
-      await toggleFullscreen();
-      this._lastHudKey = "";
-      this._renderHud(null, null, scores);
-    });
-    this.hudEl.querySelector("#btn-mg-exit")?.addEventListener("click", () => {
-      sfx.playClick();
-      this.onLeaveMatch?.();
-    });
+        <div id="mg-countdown-slot"></div>
+      `;
+    }
+
+    const timerEl = this.hudEl.querySelector(".mg-timer");
+    if (timerEl) {
+      if (timerEl.textContent !== timerLabel) timerEl.textContent = timerLabel;
+      timerEl.classList.toggle("urgent", urgent);
+    }
+
+    const promptHtml = this.promptHtml || "";
+    if (promptHtml !== this._lastPromptHtml) {
+      this._lastPromptHtml = promptHtml;
+      const ps = this.hudEl.querySelector("#mg-prompt-slot");
+      if (ps) ps.innerHTML = promptHtml;
+    }
+
+    if (scoreChips !== this._lastScoresHtml) {
+      this._lastScoresHtml = scoreChips;
+      const scEl = this.hudEl.querySelector(".mg-scores");
+      if (scEl) {
+        const prevLeft = scEl.scrollLeft;
+        scEl.innerHTML = scoreChips;
+        if (prevLeft > 0) scEl.scrollLeft = prevLeft;
+      }
+      this._syncScoresVisibility();
+    }
+
+    const scBtn = this.hudEl.querySelector("#btn-mg-scores");
+    if (scBtn) {
+      scBtn.classList.toggle("hidden", !scoreChips);
+    }
+
+    if (countdownHtml !== this._lastCountdownHtml) {
+      this._lastCountdownHtml = countdownHtml;
+      const cs = this.hudEl.querySelector("#mg-countdown-slot");
+      if (cs) cs.innerHTML = countdownHtml;
+    }
   }
 }

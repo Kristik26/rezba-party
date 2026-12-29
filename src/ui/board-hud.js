@@ -21,7 +21,7 @@ export class BoardHUD {
     this.onLeaveMatch = onLeaveMatch;
     this.overview = false;
     this.freeCam = false;
-    this.lbCollapsed = false;
+    this.lbCollapsed = typeof window !== "undefined" && window.innerHeight <= 520;
     this._lastStateKey = "";
   }
 
