@@ -927,9 +927,9 @@ export class BoardScene {
     this.ocean.receiveShadow = true;
     this.root.add(this.ocean);
 
-    // Bílá mořská pěna kolem všech 4 ostrovů + Hřbitovní skály
+    // Bílá mořská pěna kolem všech 4 ostrovů + JV zátoky + Hřbitovní skály (striktně oddělené Y vrstvy proti Z-fightingu)
     this.foamRing = new THREE.Group();
-    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false });
     const sandBaseMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
     const grassTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.86 });
     const stoneTopMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9 });
@@ -939,19 +939,19 @@ export class BoardScene {
       const foam = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.12, 36), foamMat);
       foam.rotation.x = -Math.PI / 2;
       foam.scale.set(isl.rx + 1.8, isl.rz + 1.8, 1);
-      foam.position.set(isl.x, -1.16, isl.z);
+      foam.position.set(isl.x, isl.foamY, isl.z);
       this.foamRing.add(foam);
 
-      const sandMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.12, 2.3, 32), sandBaseMat);
+      const sandMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.12, 2.0, 32), sandBaseMat);
       sandMesh.scale.set(isl.rx + 1.1, 1, isl.rz + 1.1);
-      sandMesh.position.set(isl.x, -1.04, isl.z);
+      sandMesh.position.set(isl.x, isl.sandTopY - 1.0, isl.z);
       sandMesh.receiveShadow = true;
       this.root.add(sandMesh);
 
       const topMat = isl.biome === "fortress" ? stoneTopMat : isl.biome === "jungle" ? jungleTopMat : grassTopMat;
-      const topMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.65, 32), topMat);
+      const topMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.5, 32), topMat);
       topMesh.scale.set(isl.rx, 1, isl.rz);
-      topMesh.position.set(isl.x, isl.y, isl.z);
+      topMesh.position.set(isl.x, isl.topY - 0.25, isl.z);
       topMesh.receiveShadow = true;
       this.root.add(topMesh);
     }
@@ -979,22 +979,22 @@ export class BoardScene {
       }
     }
 
-    // Podstavy biomů přesně pod jejich dominantami (horní plocha <= 0.24, hluboko pod políčky y >= 0.52!)
+    // Podstavy biomů přesně pod jejich dominantami (čistě nad podkladovým topY, hluboko pod políčky y >= 0.52!)
     const vx = BOARD_LANDMARKS.volcano.x;
     const vz = BOARD_LANDMARKS.volcano.z;
     const volcanoRidge = new THREE.Mesh(
-      new THREE.CylinderGeometry(9.6, 11.2, 0.34, 20),
+      new THREE.CylinderGeometry(9.6, 11.2, 0.32, 20),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8c7f73, roughness: 0.9 })
     );
-    volcanoRidge.position.set(vx, 0.02, vz);
+    volcanoRidge.position.set(vx, 0.08, vz);
     volcanoRidge.receiveShadow = true;
     this.root.add(volcanoRidge);
 
     const fortressBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.2, 6.2, 0.34, 14),
+      new THREE.CylinderGeometry(5.2, 6.2, 0.28, 14),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 })
     );
-    fortressBase.position.set(BOARD_LANDMARKS.fortress.x, 0.02, BOARD_LANDMARKS.fortress.z);
+    fortressBase.position.set(BOARD_LANDMARKS.fortress.x, 0.14, BOARD_LANDMARKS.fortress.z);
     fortressBase.receiveShadow = true;
     this.root.add(fortressBase);
 
@@ -1021,13 +1021,13 @@ export class BoardScene {
     craterLight.position.set(vx, 8.8, vz);
     this.root.add(craterLight);
 
-    // Lávový příkop kolem sopky (y = 0.21 — pod políčky)
+    // Lávový příkop kolem sopky (y = 0.27 — čistě nad volcanoRidge 0.24 a pod políčky)
     const moat = new THREE.Mesh(
       new THREE.RingGeometry(6.8, 8.8, 28),
       new THREE.MeshBasicMaterial({ map: this.lavaTex, side: THREE.DoubleSide })
     );
     moat.rotation.x = -Math.PI / 2;
-    moat.position.set(vx, 0.21, vz);
+    moat.position.set(vx, 0.27, vz);
     this.root.add(moat);
 
     // ===== VÝRAZNÉ LANDMARKY BIOMŮ (ověřeno v BOARD_LANDMARKS: nulový překryv s políčky i mosty!) =====
@@ -1046,8 +1046,8 @@ export class BoardScene {
 
     // Pirátská hospoda (střed JZ Pirátského poloostrova!)
     const tavern = createPirateTavern();
-    tavern.position.set(BOARD_LANDMARKS.tavern.x, 0.12, BOARD_LANDMARKS.tavern.z);
-    tavern.lookAt(0, 0.12, 0);
+    tavern.position.set(BOARD_LANDMARKS.tavern.x, 0.07, BOARD_LANDMARKS.tavern.z);
+    tavern.lookAt(0, 0.07, 0);
     this.root.add(tavern);
 
     // Mayská pyramida (střed Východního Chrámového ostrova!)
@@ -1056,18 +1056,18 @@ export class BoardScene {
     this.pyramid.lookAt(0, 0.12, 0);
     this.root.add(this.pyramid);
 
-    // Smaragdová laguna (jih hlavního ostrova)
+    // Smaragdová laguna (jih hlavního ostrova — čistě nad main.topY = 0.16)
     const lagoon = new THREE.Mesh(
       new THREE.CircleGeometry(4.1, 24),
       new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.3 })
     );
     lagoon.rotation.x = -Math.PI / 2;
-    lagoon.position.set(BOARD_LANDMARKS.lagoon.x, 0.2, BOARD_LANDMARKS.lagoon.z);
+    lagoon.position.set(BOARD_LANDMARKS.lagoon.x, 0.22, BOARD_LANDMARKS.lagoon.z);
     this.root.add(lagoon);
 
-    // Pevnost kostlivců (střed SZ Ostrova pevnosti!)
+    // Pevnost kostlivců (střed SZ Ostrova pevnosti — čistě nad fortressBase = 0.28)
     const tower = createFortressTower();
-    tower.position.set(BOARD_LANDMARKS.fortress.x, 0.12, BOARD_LANDMARKS.fortress.z);
+    tower.position.set(BOARD_LANDMARKS.fortress.x, 0.28, BOARD_LANDMARKS.fortress.z);
     this.root.add(tower);
 
     // 3D Hřbitov za samostatným políčkem GRAVEYARD_TILE_ID (75) — vlastní malé skalisko!
@@ -1075,15 +1075,15 @@ export class BoardScene {
     const gx = gt.x + 2.2;
     const gz = gt.z - 2.0;
     this.graveyardProp = createGraveyardProp();
-    this.graveyardProp.position.set(gx, 0.16, gz);
-    this.graveyardProp.lookAt(gt.x, 0.16, gt.z);
+    this.graveyardProp.position.set(gx, 0.10, gz);
+    this.graveyardProp.lookAt(gt.x, 0.10, gt.z);
     this.root.add(this.graveyardProp);
 
     // Palmy, kameny a keře rozmístěné po všech 4 ostrovech (přísná kontrola kolize isClearOfBoard!)
     const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9, flatShading: true });
     const bushMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
     for (const isl of BOARD_ISLANDS) {
-      if (isl.id === "grave") continue;
+      if (isl.id === "grave" || isl.id === "cove") continue;
       const count = isl.id === "main" ? 20 : 10;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + 0.18;

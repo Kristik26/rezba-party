@@ -528,13 +528,14 @@ export const BOARD_TILES = (() => {
   return all;
 })();
 
-// 4 oddělené ostrovy + Hřbitovní skalisko (oceán teče mezi nimi pod mosty!)
+// 4 oddělené ostrovy + JV zátoka + Hřbitovní skalisko (oceán teče mezi nimi pod mosty, striktně oddělené výšky proti Z-fightingu!)
 export const BOARD_ISLANDS = [
-  { id: "main",     x: 1.5,   z: 8.5,   rx: 23.0, rz: 31.0, biome: "harbor",   y: -0.21 },
-  { id: "pirate",   x: -32.2, z: 13.4,  rx: 13.5, rz: 14.0, biome: "harbor",   y: -0.22 },
-  { id: "fortress", x: -13.0, z: -25.6, rx: 16.5, rz: 12.2, biome: "fortress", y: -0.20 },
-  { id: "temple",   x: 34.4,  z: 17.4,  rx: 14.5, rz: 13.8, biome: "jungle",   y: -0.21 },
-  { id: "grave",    x: 23.2,  z: -18.0, rx: 5.4,  rz: 4.8,  biome: "fortress", y: -0.22 },
+  { id: "main",     x: 1.5,   z: 8.5,   rx: 23.2, rz: 31.2, biome: "harbor",   topY: 0.16, sandTopY: -0.02, foamY: -1.16 },
+  { id: "fortress", x: -13.0, z: -25.6, rx: 16.5, rz: 12.2, biome: "fortress", topY: 0.22, sandTopY: -0.08, foamY: -1.13 },
+  { id: "temple",   x: 34.4,  z: 17.4,  rx: 14.5, rz: 13.8, biome: "jungle",   topY: 0.11, sandTopY: -0.14, foamY: -1.10 },
+  { id: "pirate",   x: -32.2, z: 13.4,  rx: 13.8, rz: 14.2, biome: "harbor",   topY: 0.06, sandTopY: -0.20, foamY: -1.07 },
+  { id: "cove",     x: 14.8,  z: 36.0,  rx: 11.4, rz: 6.8,  biome: "harbor",   topY: 0.02, sandTopY: -0.26, foamY: -1.04 },
+  { id: "grave",    x: 23.2,  z: -18.0, rx: 5.4,  rz: 4.8,  biome: "fortress", topY: 0.09, sandTopY: -0.32, foamY: -1.01 },
 ];
 
 // Dominanty v otevřených náměstích — všechny s ověřenou rezervou >= 2.5 od políček i cest!
