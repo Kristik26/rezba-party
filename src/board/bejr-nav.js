@@ -15,7 +15,7 @@ export const BEJR_CONFIG = {
   attackRange: 2.5,   // dosah zásahu palicí
   stopOffset: 1.65,   // zastaví těsně před cílem kvůli švihu
   damage: 14,         // HP při úderu
-  runSpeed: 10.5,     // rychlost běhu po terénu (jednotek/s)
+  runSpeed: 5.2,      // pomalejší, těžkopádnější běh po terénu (jednotek/s)
   gridCell: 1.5,
 };
 

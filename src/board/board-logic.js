@@ -16,7 +16,7 @@ import {
 } from "../config/constants.js";
 import { BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, findTileBefore, getTile, shortestDistTo, undirectedTileDist } from "./board-map.js";
 import { BEJR_CONFIG, findBejrPath, getTerrainHeight, pickBejrSpawn, trimPathForBejrTurn } from "./bejr-nav.js";
-import { bejrVoice } from "../audio/bejr-voice.js";
+import { bejrVoice, getBejrClipDurationMs } from "../audio/bejr-voice.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1396,7 +1396,7 @@ export class BoardController {
       BEJR_CONFIG.attackRange,
       BEJR_CONFIG.stopOffset
     );
-    const moveDur = Number(clamp(move.totalDist / BEJR_CONFIG.runSpeed, 0.45, 2.8).toFixed(2));
+    const moveDur = Number(clamp(move.totalDist / BEJR_CONFIG.runSpeed, 0.65, 4.8).toFixed(2));
     this.state.phase = "bejr_turn";
     bejr.state = "moving";
     bejr.targetId = target.id;
@@ -1413,6 +1413,7 @@ export class BoardController {
     bejr.z = Number(move.endZ.toFixed(2));
     bejr.yaw = Number(move.endYaw.toFixed(2));
     const greetIdx = bejrVoice.pickClipIndex("greet");
+    let voiceEndAt = Date.now() + getBejrClipDurationMs("greet", greetIdx) + 250;
     this._fx({
       type: "bejr_turn_start",
       targetId: target.id,
@@ -1429,6 +1430,7 @@ export class BoardController {
       bejr.state = "attacking";
       bejr.path = null;
       const atkIdx = bejrVoice.pickClipIndex("attack");
+      voiceEndAt = Date.now() + getBejrClipDurationMs("attack", atkIdx) + 250;
       this._fx({
         type: "bejr_attack",
         targetId: target.id,
@@ -1451,6 +1453,9 @@ export class BoardController {
       const dx = targetTile.x - bejr.x;
       const dz = targetTile.z - bejr.z;
       const koIdx = justKo ? bejrVoice.pickClipIndex("knockout") : null;
+      if (justKo) {
+        voiceEndAt = Date.now() + getBejrClipDurationMs("knockout", koIdx) + 250;
+      }
 
       this._fx({
         type: "bejr_hit",
@@ -1478,6 +1483,17 @@ export class BoardController {
       await sleep(this._botMs(450));
       if (token !== this._runToken) return;
     }
+
+    // Počkat, až Bejr kompletně domluví (nikdy nezkracovat přes _botMs, aby to sedělo i vzdáleným hráčům)
+    const remainingVoiceMs = Math.max(0, voiceEndAt - Date.now());
+    if (remainingVoiceMs > 0) {
+      await sleep(remainingVoiceMs);
+      if (token !== this._runToken) return;
+    }
+    await bejrVoice.waitUntilDone(2500);
+    if (token !== this._runToken) return;
+    await sleep(250);
+    if (token !== this._runToken) return;
 
     // Krok E: Čisté ukončení tahu Bejra
     bejr.state = "idle";

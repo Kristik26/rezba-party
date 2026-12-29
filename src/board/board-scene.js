@@ -2797,7 +2797,7 @@ export class BoardScene {
         bejrSpeed = ma.totalLen / ma.dur;
         this.bejrFootstepTimer -= dt;
         if (this.bejrFootstepTimer <= 0) {
-          this.bejrFootstepTimer = 0.16;
+          this.bejrFootstepTimer = 0.26;
           this.particles.spawnDust({ x: cx, y: cy + 0.08, z: cz }, { count: 2, scale: 0.72 });
         }
         if (p >= 1) {

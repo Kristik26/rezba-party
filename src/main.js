@@ -253,6 +253,7 @@ class RezbaPartyApp {
   }
 
   _launchMinigame(mgId, players, round, totalRounds) {
+    bejrVoice.stop();
     const key = `${round}_${mgId}`;
     if (this._activeMgKey === key && this.mgManager.active) return;
     this._activeMgKey = key;

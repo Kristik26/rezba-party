@@ -32,6 +32,21 @@ export const BEJR_VOICE_CLIPS = {
   ],
 };
 
+export const BEJR_VOICE_DURATIONS_MS = {
+  spawn: [7000, 5900, 8300],
+  greet: [2100, 4900, 1950, 2600],
+  attack: [1350, 4450, 4200, 3400],
+  knockout: [4600, 2550, 2950],
+  despawn: [1800, 5800],
+};
+
+export function getBejrClipDurationMs(category, idx) {
+  const list = BEJR_VOICE_DURATIONS_MS[category];
+  if (!list || list.length === 0) return 2500;
+  if (Number.isInteger(idx) && idx >= 0 && idx < list.length) return list[idx];
+  return Math.max(...list);
+}
+
 /**
  * Priorita hlášek: vyšší priorita okamžitě přeruší nižší.
  * KNOCKOUT (4) > ATTACK (3) > SPAWN / DESPAWN (2) > GREET (1)
@@ -59,6 +74,7 @@ export class BejrVoiceManager {
     this._currentAudio = null;
     this._currentCategory = null;
     this._currentPriority = 0;
+    this._doneWaiters = [];
 
     if (this._useDefaultSfx && typeof sfx.onStateChange === "function") {
       sfx.onStateChange(({ muted }) => {
@@ -128,7 +144,8 @@ export class BejrVoiceManager {
           activePriority: this._currentPriority,
         };
       }
-      this.stop();
+      // Přerušíme předchozí klip, ale neukončujeme _doneWaiters (čeká se až domluví nový klip)
+      this._pauseCurrentOnly();
     }
 
     let idx;
@@ -167,6 +184,7 @@ export class BejrVoiceManager {
         this._currentAudio = null;
         this._currentCategory = null;
         this._currentPriority = 0;
+        this._resolveWaiters();
       }
     };
     audio.onended = clearIfCurrent;
@@ -187,7 +205,15 @@ export class BejrVoiceManager {
     return { played: true, category, index: idx, url, priority };
   }
 
-  stop() {
+  _resolveWaiters() {
+    if (!this._doneWaiters || this._doneWaiters.length === 0) return;
+    const list = this._doneWaiters.splice(0, this._doneWaiters.length);
+    for (const fn of list) {
+      try { fn(); } catch { /* ignore */ }
+    }
+  }
+
+  _pauseCurrentOnly() {
     const a = this._currentAudio;
     this._currentAudio = null;
     this._currentCategory = null;
@@ -201,6 +227,31 @@ export class BejrVoiceManager {
     } catch {
       /* ignore */
     }
+  }
+
+  /**
+   * Vrátí Promise, která se vyřeší, jakmile dohraje aktuální hláška (včetně případného přerušení vyšší prioritou).
+   */
+  waitUntilDone(maxWaitMs = 9000) {
+    if (!this._isCurrentlyPlaying()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        const idx = this._doneWaiters.indexOf(done);
+        if (idx >= 0) this._doneWaiters.splice(idx, 1);
+        resolve();
+      };
+      const timer = setTimeout(done, Math.max(0, maxWaitMs));
+      this._doneWaiters.push(done);
+    });
+  }
+
+  stop() {
+    this._pauseCurrentOnly();
+    this._resolveWaiters();
   }
 }
 

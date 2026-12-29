@@ -302,7 +302,7 @@ export function animateBejrMesh(mesh, dt, elapsed, { mode = "idle", speed = 0, a
   }
 
   if (mode === "run") {
-    const freq = Math.max(8, 9.5 + speed * 0.35);
+    const freq = Math.max(6.0, 5.0 + speed * 0.45);
     const s = Math.sin(elapsed * freq);
     const c = Math.cos(elapsed * freq);
     legL.rotation.x = s * 0.78;
