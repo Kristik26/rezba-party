@@ -1926,7 +1926,7 @@ export class BoardScene {
       bejrVoice.play(fx.voice.category, fx.voice.clipIdx);
     }
     if (fx.type === "bejr_spawn") {
-      this.focusCameraOn(fx.x, (fx.y ?? 0.2) + 1.4, fx.z, 2.2);
+      this.focusCameraOn(fx.x, (fx.y ?? 0.2) + 1.4, fx.z, 7.6);
       this.particles.spawnBurst({ x: fx.x, y: (fx.y ?? 0.2) + 0.9, z: fx.z }, [0xef4444, 0xfacc15, 0xffffff], 28, 10, 1.25);
       this.sm.triggerShake(0.55, 0.35);
       return;

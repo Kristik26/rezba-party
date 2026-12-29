@@ -9,6 +9,8 @@ import {
 export const BEJR_CONFIG = {
   minSpawnDistance: 25,
   maxSpawnAttempts: 30,
+  minSpawnRound: 3,
+  maxSpawnRound: 6,
   minRoll: 2,
   maxRoll: 5,
   stepUnit: 3.2,      // roll 2..5 -> 6.4..16.0 jednotek pohybu za kolo

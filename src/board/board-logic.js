@@ -83,8 +83,12 @@ export class BoardController {
     const initialPool = chestPool.length > 0 ? chestPool : CHEST_SPOTS;
     const chestTileId = initialPool[Math.floor(Math.random() * initialPool.length)] ?? CHEST_SPOTS[0];
     const mimicTileId = mimicsEnabled ? this._pickNewChestTile(chestTileId) : null;
-    const startTile = getTile(0);
-    const bejrSpawn = mode === "board" ? pickBejrSpawn([{ x: startTile.x, z: startTile.z }]) : null;
+    const maxSpawnR = winCondition === "rounds"
+      ? Math.min(BEJR_CONFIG.maxSpawnRound, Math.max(BEJR_CONFIG.minSpawnRound, totalRounds - 1))
+      : BEJR_CONFIG.maxSpawnRound;
+    const bejrSpawnRound = mode === "board"
+      ? BEJR_CONFIG.minSpawnRound + Math.floor(Math.random() * (maxSpawnR - BEJR_CONFIG.minSpawnRound + 1))
+      : null;
 
     this.state = {
       screen: mode === "tournament" ? "minigame" : "board",
@@ -110,12 +114,13 @@ export class BoardController {
       bananas: {}, // tileId -> ownerId
       droppedKeys: {}, // tileId -> { amount, ownerId, colorHex, colorNum }
       reapers: {}, // tileId -> { ownerId, mode: "blood"|"keys" }
-      bejr: bejrSpawn ? {
-        active: true,
-        x: Number(bejrSpawn.x.toFixed(2)),
-        y: Number(bejrSpawn.y.toFixed(2)),
-        z: Number(bejrSpawn.z.toFixed(2)),
-        yaw: Number(Math.atan2(startTile.x - bejrSpawn.x, startTile.z - bejrSpawn.z).toFixed(2)),
+      bejr: mode === "board" ? {
+        active: false,
+        spawnRound: bejrSpawnRound,
+        x: 0,
+        y: 0.16,
+        z: 0,
+        yaw: 0,
         state: "idle",
         roll: null,
         targetId: null,
@@ -205,27 +210,6 @@ export class BoardController {
         this._commit();
         await sleep(1700);
         if (token !== this._runToken) return;
-        if (this.state.bejr?.active && !this.state.bejr.spawnAnnounced) {
-          this.state.bejr.spawnAnnounced = true;
-          this.state.phase = "bejr_spawn";
-          const clipIdx = 0; // Vždy úvodní hláška 0–7s (spawn_01.mp3)
-          this._fx({
-            type: "bejr_spawn",
-            x: this.state.bejr.x,
-            y: this.state.bejr.y,
-            z: this.state.bejr.z,
-            voice: { category: "spawn", clipIdx },
-          });
-          this._setBanner(
-            "👹 BEJR DORAZIL NA OSTROV!",
-            "Pozor! Na konci každého kola jde lovit nejbližšího hráče!",
-            "danger",
-            2400
-          );
-          this._commit();
-          await sleep(this._botMs(2100));
-          if (token !== this._runToken) return;
-        }
         this._announceTurn();
       })();
     }
@@ -1341,9 +1325,14 @@ export class BoardController {
     const token = this._runToken;
     this.state.turnIdx += 1;
     if (this.state.turnIdx >= this.state.order.length) {
-      if (this.state.mode === "board" && this.state.bejr?.active) {
-        await this._runBejrTurn(token);
-        if (token !== this._runToken) return;
+      if (this.state.mode === "board" && this.state.bejr) {
+        if (!this.state.bejr.active && this.state.round >= (this.state.bejr.spawnRound || BEJR_CONFIG.minSpawnRound)) {
+          await this._spawnBejrEndOfRound(token);
+          if (token !== this._runToken) return;
+        } else if (this.state.bejr.active) {
+          await this._runBejrTurn(token);
+          if (token !== this._runToken) return;
+        }
       }
       this.state.turnIdx = 0;
       this.state.activePlayerId = this.state.order[0];
@@ -1352,6 +1341,70 @@ export class BoardController {
       this.state.activePlayerId = this.state.order[this.state.turnIdx];
       this._announceTurn();
     }
+  }
+
+  async _spawnBejrEndOfRound(token) {
+    const bejr = this.state?.bejr;
+    if (!bejr || bejr.active) return;
+
+    const allPlayers = Object.values(this.state.players || {});
+    const alive = allPlayers.filter((p) => p && !p.ko && p.hp > 0);
+    const refPlayers = alive.length > 0 ? alive : allPlayers;
+    const playerPositions = refPlayers.map((p) => {
+      const t = getTile(p.tileId);
+      return { x: t.x, z: t.z };
+    });
+
+    const spawn = pickBejrSpawn(playerPositions);
+    let faceX = 0;
+    let faceZ = 0;
+    let bestD = Infinity;
+    for (const pos of playerPositions) {
+      const d = Math.hypot(pos.x - spawn.x, pos.z - spawn.z);
+      if (d < bestD) {
+        bestD = d;
+        faceX = pos.x;
+        faceZ = pos.z;
+      }
+    }
+
+    bejr.active = true;
+    bejr.spawnAnnounced = true;
+    bejr.x = Number(spawn.x.toFixed(2));
+    bejr.y = Number(spawn.y.toFixed(2));
+    bejr.z = Number(spawn.z.toFixed(2));
+    bejr.yaw = Number(Math.atan2(faceX - spawn.x, faceZ - spawn.z).toFixed(2));
+    bejr.state = "idle";
+    bejr.roll = null;
+    bejr.path = null;
+    this.state.phase = "bejr_spawn";
+
+    const clipIdx = 0; // Vždy úvodní hláška 0–7s (spawn_01.mp3)
+    const voiceEndAt = Date.now() + getBejrClipDurationMs("spawn", clipIdx) + 250;
+    this._fx({
+      type: "bejr_spawn",
+      x: bejr.x,
+      y: bejr.y,
+      z: bejr.z,
+      voice: { category: "spawn", clipIdx },
+    });
+    this._setBanner(
+      "👹 BEJR DORAZIL NA OSTROV!",
+      "Pozor! Od příštího kola jde na konci kola lovit!",
+      "danger",
+      3200
+    );
+    this._commit();
+
+    // Počkat na kompletní dohrání uvítací hlášky 0–7s před spuštěním minihry
+    const remainingVoiceMs = Math.max(0, voiceEndAt - Date.now());
+    if (remainingVoiceMs > 0) {
+      await sleep(remainingVoiceMs);
+      if (token !== this._runToken) return;
+    }
+    await bejrVoice.waitUntilDone(2500);
+    if (token !== this._runToken) return;
+    await sleep(250);
   }
 
   _findNearestAlivePlayerForBejr() {

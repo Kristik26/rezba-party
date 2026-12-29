@@ -59,7 +59,7 @@ export class BoardHUD {
       ov: this.overview,
       fc: this.freeCam,
       fb: Boolean(state.fastBots),
-      bj: state.bejr ? `${state.bejr.state}:${state.bejr.roll || ""}:${state.bejr.targetId || ""}` : "",
+      bj: state.bejr ? `${state.bejr.active ? 1 : 0}:${state.bejr.state}:${state.bejr.roll || ""}:${state.bejr.targetId || ""}` : "",
       m: sfx.isMuted(),
       bm: bgm.isMuted(),
       or: state.orderRolls || {},

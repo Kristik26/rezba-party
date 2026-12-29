@@ -59,7 +59,7 @@ export const BEJR_VOICE_PRIORITY = {
   knockout: 4,
 };
 
-export const BEJR_VOICE_VOLUME = 0.32;
+export const BEJR_VOICE_VOLUME = 0.20;
 
 export class BejrVoiceManager {
   constructor({ isMutedFn = null, createAudioFn = null, volume = BEJR_VOICE_VOLUME } = {}) {
