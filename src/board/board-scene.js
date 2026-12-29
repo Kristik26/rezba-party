@@ -1,15 +1,91 @@
 import * as THREE from "three";
-import { BOARD_TILES, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
+import { BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
 import { getAvatar } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
-function isClearOfTiles(x, z, minClear = 2.9) {
+function distPtToSeg2D(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const l2 = vx * vx + vz * vz;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / l2)) : 0;
+  return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+}
+
+function isClearOfBoard(x, z, minClear = 2.9, checkLandmarks = true) {
   for (const t of BOARD_TILES) {
     if (Math.hypot(t.x - x, t.z - z) < minClear) return false;
+    for (const nid of t.next) {
+      const nt = getTile(nid);
+      if (distPtToSeg2D(x, z, t.x, t.z, nt.x, nt.z) < Math.max(1.8, minClear - 0.85)) return false;
+    }
+  }
+  if (checkLandmarks) {
+    for (const lm of Object.values(BOARD_LANDMARKS)) {
+      if (Math.hypot(lm.x - x, lm.z - z) < lm.radius + Math.max(1.2, minClear * 0.45)) return false;
+    }
   }
   return true;
+}
+
+function createPirateTavern() {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.82 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x3b1f0e, roughness: 0.88 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72, flatShading: true });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 0.45, 10), stoneMat);
+  base.position.y = 0.22;
+  base.receiveShadow = true;
+  g.add(base);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.8, 3.2), woodMat);
+  body.position.y = 1.8;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.45, 2.4, 4), roofMat);
+  roof.rotation.y = Math.PI / 4;
+  roof.position.y = 4.35;
+  roof.castShadow = true;
+  g.add(roof);
+
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(1.5, 4.6, 1.5), darkWoodMat);
+  tower.position.set(1.5, 2.6, -1.0);
+  tower.castShadow = true;
+  g.add(tower);
+
+  const tRoof = new THREE.Mesh(new THREE.ConeGeometry(1.38, 1.5, 4), roofMat);
+  tRoof.rotation.y = Math.PI / 4;
+  tRoof.position.set(1.5, 5.6, -1.0);
+  g.add(tRoof);
+
+  // Teplá okna a lucerna nad vchodem
+  for (const wx of [-0.95, 0.95]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.14), glowMat);
+    win.position.set(wx, 1.9, 1.62);
+    g.add(win);
+  }
+  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), glowMat);
+  lantern.position.set(0, 2.45, 2.05);
+  g.add(lantern);
+
+  const light = new THREE.PointLight(0xfbbf24, 2.4, 14);
+  light.position.set(0, 2.6, 2.4);
+  g.add(light);
+
+  // Sudy vedle hospody
+  for (const [bx, bz] of [[-2.3, 1.2], [-2.1, 0.45]]) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.72, 8), darkWoodMat);
+    barrel.position.set(bx, 0.78, bz);
+    barrel.castShadow = true;
+    g.add(barrel);
+  }
+  return g;
 }
 
 function createDroppedKeyCluster(colorNum = 0xfacc15, amount = 5) {
@@ -639,7 +715,7 @@ export class BoardScene {
 
     this.overviewMode = false;
     this.activePlayerId = null;
-    this.currentChestTile = 8;
+    this.currentChestTile = CHEST_SPOTS[0];
     this.currentMimicTile = null;
     this.fxCameraFocus = null;
     this.lastGraveyardFx = new Map();
@@ -652,28 +728,28 @@ export class BoardScene {
   _buildEnvironment() {
     // Tropická obloha + mraky
     this.root.add(createSkyDome("tropical"));
-    this.clouds = createCloudCluster(14, 48, 17, 27);
+    this.clouds = createCloudCluster(18, 74, 22, 34);
     this.root.add(this.clouds);
 
     // Kroužící racci
     const gullMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const g = new THREE.Group();
-      const wingGeo = new THREE.PlaneGeometry(1.1, 0.32);
+      const wingGeo = new THREE.PlaneGeometry(1.2, 0.34);
       const wL = new THREE.Mesh(wingGeo, gullMat);
       wL.rotation.x = -Math.PI / 2;
-      wL.position.x = -0.5;
+      wL.position.x = -0.55;
       const wR = wL.clone();
-      wR.position.x = 0.5;
+      wR.position.x = 0.55;
       g.add(wL, wR);
-      g.userData = { a: (i / 6) * Math.PI * 2, r: 16 + (i % 3) * 6, y: 12 + (i % 2) * 3, wL, wR };
+      g.userData = { a: (i / 8) * Math.PI * 2, r: 24 + (i % 3) * 8, y: 15 + (i % 2) * 3.5, wL, wR };
       this.root.add(g);
       this.gulls.push(g);
     }
 
     // Texturovaný oceán
     this.waterTex = getTexture("water");
-    const oceanGeo = new THREE.PlaneGeometry(240, 240, 24, 24);
+    const oceanGeo = new THREE.PlaneGeometry(380, 380, 28, 28);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = new THREE.MeshStandardMaterial({
       map: this.waterTex,
@@ -687,135 +763,143 @@ export class BoardScene {
 
     // Bílá mořská pěna kolem břehů
     this.foamRing = new THREE.Mesh(
-      new THREE.RingGeometry(26.5, 29.2, 42),
+      new THREE.RingGeometry(41.2, 45.2, 48),
       new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.52, side: THREE.DoubleSide })
     );
     this.foamRing.rotation.x = -Math.PI / 2;
     this.foamRing.position.y = -1.18;
     this.root.add(this.foamRing);
 
-    // Vzdálené ostrůvky a mořské útesy na horizontu oceánu (R = 46..58)
+    // Vzdálené ostrůvky a mořské útesy na horizontu oceánu (R = 66..80)
     const farSandMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
     const farRockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.92, flatShading: true });
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + 0.35;
-      const r = 47 + (i % 3) * 5.5;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.3;
+      const r = 66 + (i % 3) * 7.0;
       const ox = Math.cos(a) * r;
       const oz = Math.sin(a) * r;
       if (i % 2 === 0) {
-        const isl = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.8, 1.5, 10), farSandMat);
+        const isl = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 6.2, 1.8, 10), farSandMat);
         isl.position.set(ox, -1.15, oz);
-        const palm = createPalmTree(1.25);
-        palm.position.set(ox, -0.45, oz);
+        const palm = createPalmTree(1.45);
+        palm.position.set(ox, -0.35, oz);
         palm.rotation.y = i * 1.3;
         this.root.add(isl, palm);
       } else {
-        const crag = new THREE.Mesh(new THREE.ConeGeometry(2.8, 5.2 + (i % 3) * 1.8, 6), farRockMat);
-        crag.position.set(ox, 0.8, oz);
+        const crag = new THREE.Mesh(new THREE.ConeGeometry(3.6, 6.8 + (i % 3) * 2.4, 6), farRockMat);
+        crag.position.set(ox, 1.1, oz);
         this.root.add(crag);
       }
     }
 
-    // Spodní písečný základ ostrova
+    // Spodní písečný základ zvětšeného ostrova (+55 % větší!)
     const sand = new THREE.Mesh(
-      new THREE.CylinderGeometry(26.2, 29.0, 2.2, 32),
+      new THREE.CylinderGeometry(41.0, 45.2, 2.4, 40),
       new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 })
     );
-    sand.position.y = -0.95;
+    sand.position.y = -1.05;
     sand.receiveShadow = true;
     this.root.add(sand);
 
     // Hlavní zelená travnatá plošina (horní plocha y = 0.12 — striktně pod všemi políčky!)
     const grass = new THREE.Mesh(
-      new THREE.CylinderGeometry(24.6, 26.2, 0.65, 32),
+      new THREE.CylinderGeometry(38.6, 41.0, 0.65, 40),
       new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.86 })
     );
     grass.position.y = -0.21;
     grass.receiveShadow = true;
     this.root.add(grass);
 
-    // Skalnatý severní & západní biom (max y <= 0.30, hluboko pod políčky y >= 0.50!)
+    // Podstavy biomů přesně pod jejich dominantami (horní plocha <= 0.28, hluboko pod políčky y >= 0.52!)
     const volcanoRidge = new THREE.Mesh(
-      new THREE.CylinderGeometry(11.0, 12.6, 0.42, 16),
+      new THREE.CylinderGeometry(12.2, 14.0, 0.36, 20),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8c7f73, roughness: 0.9 })
     );
-    volcanoRidge.position.set(0, 0.08, -12.0);
+    volcanoRidge.position.set(0, 0.02, 0);
     volcanoRidge.receiveShadow = true;
     this.root.add(volcanoRidge);
 
     const fortressBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(9.2, 10.6, 0.38, 14),
+      new THREE.CylinderGeometry(5.6, 6.6, 0.34, 14),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 })
     );
-    fortressBase.position.set(-14.2, 0.08, 0);
+    fortressBase.position.set(BOARD_LANDMARKS.fortress.x, 0.02, BOARD_LANDMARKS.fortress.z);
     fortressBase.receiveShadow = true;
     this.root.add(fortressBase);
 
     // Centrální sopečný kráter s animovanou lávou
     this.lavaTex = getTexture("lava");
     const volcano = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.8, 7.6, 6.8, 12),
+      new THREE.CylinderGeometry(4.6, 9.2, 8.6, 14),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x6b5e54, roughness: 0.9, flatShading: true })
     );
-    volcano.position.y = 3.1;
+    volcano.position.y = 4.0;
     volcano.castShadow = true;
     volcano.receiveShadow = true;
     this.root.add(volcano);
 
     this.lavaPool = new THREE.Mesh(
-      new THREE.CircleGeometry(3.45, 20),
+      new THREE.CircleGeometry(4.15, 22),
       new THREE.MeshBasicMaterial({ map: this.lavaTex })
     );
     this.lavaPool.rotation.x = -Math.PI / 2;
-    this.lavaPool.position.y = 6.56;
+    this.lavaPool.position.y = 8.36;
     this.root.add(this.lavaPool);
 
-    const craterLight = new THREE.PointLight(0xff6b22, 3.2, 24);
-    craterLight.position.set(0, 7.8, 0);
+    const craterLight = new THREE.PointLight(0xff6b22, 3.8, 32);
+    craterLight.position.set(0, 9.8, 0);
     this.root.add(craterLight);
 
-    // Lávový příkop kolem sopky (y = 0.19 — pod políčky)
+    // Lávový příkop kolem sopky (y = 0.21 — pod políčky)
     const moat = new THREE.Mesh(
-      new THREE.RingGeometry(6.8, 9.2, 24),
+      new THREE.RingGeometry(8.6, 11.4, 28),
       new THREE.MeshBasicMaterial({ map: this.lavaTex, side: THREE.DoubleSide })
     );
     moat.rotation.x = -Math.PI / 2;
-    moat.position.y = 0.19;
+    moat.position.y = 0.21;
     this.root.add(moat);
 
-    // ===== VÝRAZNÉ LANDMARKY BIOMŮ =====
+    // ===== VÝRAZNÉ LANDMARKY BIOMŮ (ověřeno v BOARD_LANDMARKS: nulový překryv s políčky i mosty!) =====
     const dock = new THREE.Mesh(
-      new THREE.BoxGeometry(3.8, 0.55, 8.2),
+      new THREE.BoxGeometry(4.6, 0.58, 10.2),
       new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.85 })
     );
-    dock.position.set(-4.5, -0.35, 28.0);
+    dock.position.set(BOARD_LANDMARKS.dock.x, -0.35, BOARD_LANDMARKS.dock.z);
     dock.receiveShadow = true;
     this.root.add(dock);
 
     this.ship = createPirateShip();
-    this.ship.position.set(9.5, -1.1, 33.5);
+    this.ship.position.set(BOARD_LANDMARKS.ship.x, -1.1, BOARD_LANDMARKS.ship.z);
     this.ship.rotation.y = 0.48;
     this.root.add(this.ship);
 
-    // Východ: Mayská pyramida + smaragdová laguna (mimo políčka!)
+    // Pirátská hospoda / strážní věž (nová dominanta jihozápadního náměstí!)
+    const tavern = createPirateTavern();
+    tavern.position.set(BOARD_LANDMARKS.tavern.x, 0.12, BOARD_LANDMARKS.tavern.z);
+    tavern.lookAt(0, 0.12, 0);
+    this.root.add(tavern);
+
+    // Mayská pyramida (čistě v otevřeném náměstí bez překryvu políček!)
     this.pyramid = createMayanPyramid();
-    this.pyramid.position.set(14.5, 0.1, -6.5);
+    this.pyramid.position.set(BOARD_LANDMARKS.pyramid.x, 0.12, BOARD_LANDMARKS.pyramid.z);
+    this.pyramid.lookAt(0, 0.12, 0);
     this.root.add(this.pyramid);
 
+    // Smaragdová laguna
     const lagoon = new THREE.Mesh(
-      new THREE.CircleGeometry(3.4, 22),
+      new THREE.CircleGeometry(4.1, 24),
       new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.3 })
     );
     lagoon.rotation.x = -Math.PI / 2;
-    lagoon.position.set(11.8, 0.18, 6.2);
+    lagoon.position.set(BOARD_LANDMARKS.lagoon.x, 0.2, BOARD_LANDMARKS.lagoon.z);
     this.root.add(lagoon);
 
-    // Západ: Pevnost kostlivců (hradní věž s krystaly)
+    // Pevnost kostlivců (hradní věž s krystaly)
     const tower = createFortressTower();
-    tower.position.set(-14.2, 0.12, 1.2);
+    tower.position.set(BOARD_LANDMARKS.fortress.x, 0.12, BOARD_LANDMARKS.fortress.z);
     this.root.add(tower);
 
-    // 3D Hřbitov za samostatným políčkem GRAVEYARD_TILE_ID (52) — místo, kam odchází zemřelí hráči!
+    // 3D Hřbitov za samostatným políčkem GRAVEYARD_TILE_ID (79) — místo, kam odchází zemřelí hráči!
     const gt = getTile(GRAVEYARD_TILE_ID);
     const gLen = Math.hypot(gt.x, gt.z) || 1;
     const gx = gt.x + (gt.x / gLen) * 2.55;
@@ -825,41 +909,49 @@ export class BoardScene {
     this.graveyardProp.lookAt(gt.x, 0.16, gt.z);
     this.root.add(this.graveyardProp);
 
-    // Palmy, kameny a keře — s přísnou kontrolou kolize s políčky (nikdy nevlezou do políčka!)
+    // Palmy, kameny a keře — s přísnou kontrolou kolize s políčky, cestami i dominantami!
     const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9, flatShading: true });
     const bushMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
-    for (let i = 0; i < 24; i++) {
-      const ang = (i / 24) * Math.PI * 2 + 0.12;
-      const dist = 26.8 + (i % 3) * 0.9;
+    for (let i = 0; i < 36; i++) {
+      const ang = (i / 36) * Math.PI * 2 + 0.08;
+      const dist = 40.8 + (i % 3) * 1.3;
       const px = Math.cos(ang) * dist;
       const pz = Math.sin(ang) * dist;
-      if (isClearOfTiles(px, pz, 3.0)) {
-        const palm = createPalmTree(0.9 + (i % 3) * 0.2);
+      if (isClearOfBoard(px, pz, 3.2, false)) {
+        const palm = createPalmTree(0.95 + (i % 3) * 0.24);
         palm.position.set(px, -0.1, pz);
         palm.rotation.y = Math.random() * Math.PI * 2;
         this.root.add(palm);
       }
 
-      const rx = Math.cos(ang + 0.12) * (dist - 0.8);
-      const rz = Math.sin(ang + 0.12) * (dist - 0.8);
-      if (i % 2 === 0 && isClearOfTiles(rx, rz, 2.7)) {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85 + (i % 3) * 0.3, 0), rockMat);
+      const rx = Math.cos(ang + 0.09) * (dist - 1.1);
+      const rz = Math.sin(ang + 0.09) * (dist - 1.1);
+      if (i % 2 === 0 && isClearOfBoard(rx, rz, 2.9, false)) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95 + (i % 3) * 0.32, 0), rockMat);
         rock.position.set(rx, 0.15, rz);
         rock.castShadow = true;
         this.root.add(rock);
       }
     }
 
-    // Vnitřní dekorace (palmy a kvetoucí keře mezi vnější a vnitřní cestou)
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2 + 0.28;
-      const bx = Math.cos(ang) * 10.6;
-      const bz = Math.sin(ang) * 9.8;
-      if (isClearOfTiles(bx, bz, 3.1)) {
-        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), bushMat);
-        bush.position.set(bx, 0.45, bz);
-        bush.castShadow = true;
-        this.root.add(bush);
+    // Vnitřní dekorace (palmy a kvetoucí keře mezi lávovým příkopem a cestami)
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2 + 0.15;
+      const r = 14.8 + (i % 2) * 1.6;
+      const bx = Math.cos(ang) * r;
+      const bz = Math.sin(ang) * r;
+      if (isClearOfBoard(bx, bz, 3.4, true)) {
+        if (i % 4 === 0) {
+          const palm = createPalmTree(0.88);
+          palm.position.set(bx, 0.12, bz);
+          palm.rotation.y = i * 1.2;
+          this.root.add(palm);
+        } else {
+          const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.82, 0), bushMat);
+          bush.position.set(bx, 0.45, bz);
+          bush.castShadow = true;
+          this.root.add(bush);
+        }
       }
     }
 
@@ -956,12 +1048,12 @@ export class BoardScene {
       const outLen = Math.hypot(tile.x, tile.z) || 1;
       const ox = tile.x + (tile.x / outLen) * 2.4;
       const oz = tile.z + (tile.z / outLen) * 2.4;
-      if (tile.type === "branch" && isClearOfTiles(ox, oz, 2.2)) {
+      if (tile.type === "branch" && isClearOfBoard(ox, oz, 2.3, true)) {
         const torch = createTikiTorch();
         torch.position.set(ox, tile.y - 0.1, oz);
         this.root.add(torch);
         this.torches.push(torch);
-      } else if (tile.type === "cannon" && isClearOfTiles(ox, oz, 2.2)) {
+      } else if (tile.type === "cannon" && isClearOfBoard(ox, oz, 2.3, true)) {
         const cannon = createCannonProp();
         cannon.position.set(ox, tile.y - 0.1, oz);
         cannon.lookAt(0, tile.y + 0.5, 0);
@@ -2158,37 +2250,37 @@ export class BoardScene {
     }
 
     if (isLobby) {
-      const a = elapsed * 0.14;
+      const a = elapsed * 0.12;
       this.sm.setCameraTarget(
-        { x: Math.cos(a) * 42, y: 24, z: Math.sin(a) * 42 },
-        { x: 0, y: 1.5, z: 0 },
+        { x: Math.cos(a) * 62, y: 34, z: Math.sin(a) * 62 },
+        { x: 0, y: 2.0, z: 0 },
         3.0
       );
-      this.sm.setSunShadowFocus(0, 0, 34);
+      this.sm.setSunShadowFocus(0, 0, 54);
     } else if (this.fxCameraFocus) {
       const ft = this.fxCameraFocus.target;
       this.sm.setCameraTarget(
-        { x: ft.x * 0.85, y: 15.2, z: ft.z * 0.85 + 14.5 },
+        { x: ft.x * 0.88, y: 16.0, z: ft.z * 0.88 + 15.2 },
         { x: ft.x, y: ft.y + 0.4, z: ft.z },
         6.0
       );
-      this.sm.setSunShadowFocus(ft.x, ft.z, 24);
+      this.sm.setSunShadowFocus(ft.x, ft.z, 26);
     } else if (this.overviewMode) {
       const aspect = this.sm.width / Math.max(1, this.sm.height);
       const scale = aspect < 0.85 ? Math.min(1.65, 1.02 / aspect) : 1.0;
       this.sm.setCameraTarget(
-        { x: 0, y: 48 * scale, z: 38 * scale },
+        { x: 0, y: 74 * scale, z: 58 * scale },
         { x: 0, y: 0.5, z: 2.0 },
         4.0
       );
-      this.sm.setSunShadowFocus(0, 0, 38);
+      this.sm.setSunShadowFocus(0, 0, 58);
     } else {
       this.sm.setCameraTarget(
-        { x: focusTarget.x * 0.82, y: 16.5, z: focusTarget.z * 0.82 + 15.2 },
+        { x: focusTarget.x * 0.86, y: 17.5, z: focusTarget.z * 0.86 + 16.0 },
         { x: focusTarget.x, y: 0.7, z: focusTarget.z },
         4.2
       );
-      this.sm.setSunShadowFocus(focusTarget.x, focusTarget.z, 24);
+      this.sm.setSunShadowFocus(focusTarget.x, focusTarget.z, 26);
     }
   }
 

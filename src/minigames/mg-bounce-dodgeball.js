@@ -78,7 +78,7 @@ export function createBounceDodgeball(ctx) {
     pStates[id] = {
       id, x, z, vx: 0, vz: 0, yaw: -ang,
       hp: 2, alive: true, invuln: 0, survive: 0,
-      hasBall: false, cd: 0, lastSeq: 0,
+      hasBall: false, cd: 0, lastSeq: 0, meleeCd: 0, lastAltSeq: 0, stun: 0, hitImmune: 0,
     };
     const m = createCharacterMesh(players[id].avatar);
     m.position.set(x, 0, z);
@@ -164,8 +164,14 @@ export function createBounceDodgeball(ctx) {
       }
       if (best) { dx = best.x - ps.x; dz = best.z - ps.z; }
     }
+    let alt = false;
+    if (ps.meleeCd <= 0 && ps.stun <= 0) {
+      for (const o of Object.values(pStates)) {
+        if (o.id !== ps.id && o.alive && Math.hypot(o.x - ps.x, o.z - ps.z) < 2.15) { alt = true; break; }
+      }
+    }
     const len = Math.hypot(dx, dz) || 1;
-    return { dx: dx / len, dy: dz / len, action };
+    return { dx: dx / len, dy: dz / len, action, alt };
   }
 
   let elapsed = 0;
@@ -182,17 +188,20 @@ export function createBounceDodgeball(ctx) {
           ps.survive = elapsed;
           ps.cd = Math.max(0, ps.cd - dt);
           ps.invuln = Math.max(0, ps.invuln - dt);
+          ps.meleeCd = Math.max(0, ps.meleeCd - dt);
+          ps.stun = Math.max(0, ps.stun - dt);
+          ps.hitImmune = Math.max(0, ps.hitImmune - dt);
 
           const isBot = players[ps.id]?.isBot;
-          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 });
-          const speed = 7.4;
-          ps.vx += (inp.dx * speed - ps.vx) * Math.min(1, dt * 10);
-          ps.vz += (inp.dy * speed - ps.vz) * Math.min(1, dt * 10);
-          if (Math.hypot(inp.dx, inp.dy) > 0.15) ps.yaw = Math.atan2(inp.dx, inp.dy);
+          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0, altSeq: 0 });
+          const speed = ps.stun > 0 ? 1.8 : 7.4;
+          ps.vx += (inp.dx * speed - ps.vx) * Math.min(1, dt * (ps.stun > 0 ? 3 : 10));
+          ps.vz += (inp.dy * speed - ps.vz) * Math.min(1, dt * (ps.stun > 0 ? 3 : 10));
+          if (ps.stun <= 0 && Math.hypot(inp.dx, inp.dy) > 0.15) ps.yaw = Math.atan2(inp.dx, inp.dy);
 
           const trig = isBot ? inp.action : ((inp.actionSeq || 0) > ps.lastSeq);
           if (!isBot) ps.lastSeq = inp.actionSeq || ps.lastSeq;
-          if (trig) {
+          if (trig && ps.stun <= 0) {
             if (ps.hasBall) {
               // Hod míčem!
               const freeBall = balls.find((b) => !b.visible);
@@ -215,6 +224,42 @@ export function createBounceDodgeball(ctx) {
               ps.vz = Math.cos(ps.yaw) * 16.5;
               particles.spawnBurst({ x: ps.x, y: 0.6, z: ps.z }, 0x38bdf8, 8, 5, 0.6);
             }
+          }
+
+          const meleeTrig = isBot ? inp.alt : ((inp.altSeq || 0) > ps.lastAltSeq);
+          if (!isBot) ps.lastAltSeq = inp.altSeq || ps.lastAltSeq;
+          if (meleeTrig && ps.meleeCd <= 0 && ps.stun <= 0) {
+            ps.meleeCd = 1.4;
+            particles.spawnBurst({ x: ps.x + Math.sin(ps.yaw) * 0.9, y: 0.9, z: ps.z + Math.cos(ps.yaw) * 0.9 }, [0xfbbf24, 0xf97316], 10, 6, 0.55);
+            let landedHit = false;
+            for (const o of Object.values(pStates)) {
+              if (o.id === ps.id || !o.alive || o.hitImmune > 0) continue;
+              const dx = o.x - ps.x, dz = o.z - ps.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 2.4 && d > 0.01) {
+                const nx = dx / d, nz = dz / d;
+                o.vx = nx * 11.5;
+                o.vz = nz * 11.5;
+                o.stun = 0.55;
+                o.hitImmune = 0.95;
+                if (o.hasBall) {
+                  const dropBall = balls.find((b) => !b.visible);
+                  if (dropBall) {
+                    o.hasBall = false;
+                    dropBall.visible = true;
+                    dropBall.active = false;
+                    dropBall.ownerId = null;
+                    dropBall.bounces = 0;
+                    dropBall.x = clamp(o.x + nx * 1.1, -HALF + 0.6, HALF - 0.6);
+                    dropBall.z = clamp(o.z + nz * 1.1, -HALF + 0.6, HALF - 0.6);
+                  }
+                }
+                flashCharacterHit(meshes[o.id], 0.3);
+                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                landedHit = true;
+              }
+            }
+            if (landedHit) { sfx.playHit(); sm.triggerShake(0.2, 0.12); }
           }
 
           ps.x = clamp(ps.x + ps.vx * dt, -HALF + 0.58, HALF - 0.58);
@@ -318,7 +363,7 @@ export function createBounceDodgeball(ctx) {
         if (ps.alive) {
           m.position.set(ps.x, 0, ps.z);
           m.rotation.y = ps.yaw;
-          animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), active: id === myId });
+          animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId });
         }
       }
 
@@ -347,7 +392,7 @@ export function createBounceDodgeball(ctx) {
         players: Object.fromEntries(
           Object.entries(pStates).map(([id, p]) => [
             id,
-            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), y: Number(p.yaw.toFixed(2)), h: p.hp, a: p.alive ? 1 : 0, b: p.hasBall ? 1 : 0, i: Number(p.invuln.toFixed(2)), cd: Number(p.cd.toFixed(2)) },
+            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), y: Number(p.yaw.toFixed(2)), h: p.hp, a: p.alive ? 1 : 0, b: p.hasBall ? 1 : 0, i: Number(p.invuln.toFixed(2)), cd: Number(p.cd.toFixed(2)), mcd: Number(p.meleeCd.toFixed(2)), st: p.stun > 0 ? 1 : 0 },
           ])
         ),
         balls: balls.map((b) => ({ x: Number(b.x.toFixed(2)), z: Number(b.z.toFixed(2)), a: b.active ? 1 : 0, v: b.visible ? 1 : 0, bo: b.bounces })),
@@ -368,8 +413,11 @@ export function createBounceDodgeball(ctx) {
           ps.hasBall = Boolean(sp.b);
           ps.invuln = sp.i || 0;
           ps.cd = sp.cd || 0;
+          ps.meleeCd = sp.mcd || 0;
+          ps.stun = sp.st ? 0.25 : 0;
         }
         ctx.setCooldown(pStates[myId] && !pStates[myId].hasBall ? pStates[myId].cd / 1.6 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.4 : 0);
       }
       if (snap.balls) {
         snap.balls.forEach((sb, i) => {

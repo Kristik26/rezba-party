@@ -80,6 +80,7 @@ export function createFallingTiles(ctx) {
       id, x, y: FLOOR_Y[TOP_FLOOR], z,
       vx: 0, vy: 0, vz: 0, yaw: -ang,
       floor: TOP_FLOOR, alive: true, deathTime: 0, cd: 0, lastSeq: 0,
+      meleeCd: 0, lastAltSeq: 0, stun: 0, hitImmune: 0,
     };
     const m = createCharacterMesh(players[id].avatar);
     m.position.set(x, FLOOR_Y[TOP_FLOOR], z);
@@ -126,7 +127,7 @@ export function createFallingTiles(ctx) {
         if (score > bestScore) { bestScore = score; best = t; }
       }
     }
-    let dx = 0, dz = 0, action = false;
+    let dx = 0, dz = 0, action = false, alt = false;
     if (best) {
       dx = best.x - ps.x;
       dz = best.z - ps.z;
@@ -136,8 +137,16 @@ export function createFallingTiles(ctx) {
         action = true;
       }
     }
+    if (ps.meleeCd <= 0 && ps.stun <= 0) {
+      for (const o of Object.values(pStates)) {
+        if (o.id !== ps.id && o.alive && Math.abs(o.y - ps.y) < 2.4 && Math.hypot(o.x - ps.x, o.z - ps.z) < 2.1) {
+          alt = true;
+          break;
+        }
+      }
+    }
     const len = Math.hypot(dx, dz) || 1;
-    return { dx: dx / len, dy: dz / len, action };
+    return { dx: dx / len, dy: dz / len, action, alt };
   }
 
   return {
@@ -165,23 +174,51 @@ export function createFallingTiles(ctx) {
           }
           aliveCount += 1;
           ps.cd = Math.max(0, ps.cd - dt);
+          ps.meleeCd = Math.max(0, ps.meleeCd - dt);
+          ps.stun = Math.max(0, ps.stun - dt);
+          ps.hitImmune = Math.max(0, ps.hitImmune - dt);
           const isBot = players[ps.id]?.isBot;
-          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 });
-          const spd = 7.5;
+          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0, altSeq: 0 });
+          const spd = ps.stun > 0 ? 1.6 : 7.5;
 
-          ps.vx += (inp.dx * spd - ps.vx) * Math.min(1, dt * 9);
-          ps.vz += (inp.dy * spd - ps.vz) * Math.min(1, dt * 9);
-          if (Math.hypot(inp.dx, inp.dy) > 0.15) ps.yaw = Math.atan2(inp.dx, inp.dy);
+          ps.vx += (inp.dx * spd - ps.vx) * Math.min(1, dt * (ps.stun > 0 ? 3 : 9));
+          ps.vz += (inp.dy * spd - ps.vz) * Math.min(1, dt * (ps.stun > 0 ? 3 : 9));
+          if (ps.stun <= 0 && Math.hypot(inp.dx, inp.dy) > 0.15) ps.yaw = Math.atan2(inp.dx, inp.dy);
 
           const grounded = Math.abs(ps.y - FLOOR_Y[ps.floor]) < 0.1 && Math.abs(ps.vy) < 0.3;
           const jumpTrig = isBot ? inp.action : ((inp.actionSeq || 0) > ps.lastSeq);
           if (!isBot) ps.lastSeq = inp.actionSeq || ps.lastSeq;
-          if (jumpTrig && grounded && ps.cd <= 0) {
+          if (jumpTrig && grounded && ps.cd <= 0 && ps.stun <= 0) {
             ps.vy = 10.6;
             ps.cd = 0.85;
             ps.vx += Math.sin(ps.yaw) * 3.4;
             ps.vz += Math.cos(ps.yaw) * 3.4;
             sfx.playHop();
+          }
+
+          const meleeTrig = isBot ? inp.alt : ((inp.altSeq || 0) > ps.lastAltSeq);
+          if (!isBot) ps.lastAltSeq = inp.altSeq || ps.lastAltSeq;
+          if (meleeTrig && ps.meleeCd <= 0 && ps.stun <= 0) {
+            ps.meleeCd = 1.3;
+            particles.spawnBurst({ x: ps.x + Math.sin(ps.yaw) * 0.9, y: ps.y + 0.95, z: ps.z + Math.cos(ps.yaw) * 0.9 }, [0xfbbf24, 0xf97316], 10, 6, 0.55);
+            let landedHit = false;
+            for (const o of Object.values(pStates)) {
+              if (o.id === ps.id || !o.alive || o.hitImmune > 0) continue;
+              if (Math.abs(o.y - ps.y) > 2.5) continue;
+              const dx = o.x - ps.x, dz = o.z - ps.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 2.35 && d > 0.01) {
+                o.vx = (dx / d) * 12.5;
+                o.vz = (dz / d) * 12.5;
+                o.vy = Math.max(o.vy, 2.2);
+                o.stun = 0.45;
+                o.hitImmune = 0.9;
+                flashCharacterHit(meshes[o.id], 0.3);
+                particles.spawnBurst({ x: o.x, y: o.y + 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                landedHit = true;
+              }
+            }
+            if (landedHit) { sfx.playHit(); sm.triggerShake(0.2, 0.12); }
           }
 
           const prevY = ps.y;
@@ -226,6 +263,7 @@ export function createFallingTiles(ctx) {
         }
 
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 0.85 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.3 : 0);
         if (aliveCount <= 1 && ids.length > 1) return { finished: true };
       }
 
@@ -312,7 +350,7 @@ export function createFallingTiles(ctx) {
             id,
             {
               x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), z: Number(p.z.toFixed(2)),
-              yaw: Number(p.yaw.toFixed(2)), fl: p.floor, a: p.alive ? 1 : 0, dt: p.deathTime || 0, cd: Number(p.cd.toFixed(2)),
+              yaw: Number(p.yaw.toFixed(2)), fl: p.floor, a: p.alive ? 1 : 0, dt: p.deathTime || 0, cd: Number(p.cd.toFixed(2)), mcd: Number(p.meleeCd.toFixed(2)), st: p.stun > 0 ? 1 : 0,
             },
           ])
         ),
@@ -343,8 +381,11 @@ export function createFallingTiles(ctx) {
           ps.alive = Boolean(sp.a);
           ps.deathTime = sp.dt;
           ps.cd = sp.cd || 0;
+          ps.meleeCd = sp.mcd || 0;
+          ps.stun = sp.st ? 0.25 : 0;
         }
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 0.85 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.3 : 0);
       }
     },
 

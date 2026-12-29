@@ -255,7 +255,7 @@ class RezbaPartyApp {
       this._activeMgKey = null;
       this.resultsUI.hide();
       this.sm.showBoard();
-      this.sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.01, sunColor: 0xfff1d6, sunIntensity: 1.85 });
+      this.sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.0058, sunColor: 0xfff1d6, sunIntensity: 1.85 });
       this.boardScene.setOverlayVisible(true);
       this.boardScene.syncState(state);
       this.boardHUD.show();

@@ -11,9 +11,9 @@ Funguje **bez build kroku** (čisté ES moduly + přibalený Three.js r170 + pro
   - V režimu *🏆 Turnaj miniher* lze hrát náhodný mix všech 29 miniher nebo trénovat libovolnou vybranou minihru.
   - Hru lze spustit až ve chvíli, kdy všichni hráči kliknou **✅ JSEM READY** (boti jsou připraveni automaticky).
   - Po každé minihře se před startem čeká na **READY** bránu a **pořadí tahů od 2. kola dál se vždy řídí umístěním z právě odehrané minihry (1. → poslední)**.
-- **Planární 3D mapa „Souostroví Lebek“ (52 hlavních políček + samostatný 3D Hřbitov)**:
-  - **4 biomy s landmarky:** *Pirátský přístav* (molo + houpající se loď), *Chrám džungle* (mayská pyramida + smaragdová laguna), *Sopečný hřeben* (kouřící kráter s tekoucí lávou) a *Pevnost kostlivců* (hradní věž s krystaly) + 4 nekřížící se dřevěné obloukové mosty.
-  - **Truhla s pohárem (`40 🔑`)**: jediná věc, za kterou se utrácejí klíče — postava u ní vždy zastaví (při průchodu, startu na ní i přesném dopadu na bonusové políčko) a po koupi se truhla okamžitě teleportuje jinam. Navíc placená **🚀 Děla (`-8 🔑`)**, **💀 Smrtka**, **⚔️ Souboje** a **⚡ 2× zrychlení tahů botů**.
+- **Planární 3D mapa „Souostroví Lebek“ (zvětšená +55 %, 79 hlavních políček + samostatný 3D Hřbitov)**:
+  - **4 biomy s landmarky bez kolizí:** *Pirátský přístav* (molo, pirátská hospoda + houpající se loď), *Chrám džungle* (mayská pyramida), *Sopečný hřeben* (kouřící kráter s tekoucí lávou) a *Pevnost kostlivců* (hradní věž + smaragdová laguna) + **5 nekřížících se dřevěných mostů**.
+  - **Truhla s pohárem (`40 🔑`)**: jediná věc, za kterou se utrácejí klíče — postava u ní vždy zastaví (při průchodu, startu na ní i přesném dopadu na bonusové políčko) a po koupi se truhla okamžitě teleportuje jinam. Navíc **2 páry placených 🚀 Děl (`-8 🔑`)**, **💀 Smrtka**, **⚔️ Souboje** a **⚡ 2× zrychlení tahů botů**.
   - **Barevné klíče & 🪦 3D Hřbitov**: při zásahu vypadnou z oběti klíče v její barvě přímo na políčko (při smrti `0 HP` vypadne min. `8 🔑` nebo `50 %` klíčů, duše odletí na samostatný **Hřbitov** mimo hlavní cestu a příští tah hráč pokračuje přímo odtamtud s plnými `30 HP`).
 - **20 unikátních předmětů s vlastními 3D animacemi (max. 1 za tah, rozdělené do 4 sílových úrovní)**:
   - *Útočné:* 🥊 Boxerská rukavice (smrtící -30 HP, plošně), 🔫 Brokovnice, ⛓️ Bourací koule (jen 1 cíl), 🚀 Naváděná raketa (plošně), 🐝 Včelí úl (plošně), 🌵 Kaktusová bomba, ⚡ Blesk z nebe (na lídra).

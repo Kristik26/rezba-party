@@ -189,6 +189,8 @@ export class MinigameManager {
         this.input.setMode(this.meta.ctrlType, {
           actionLabel: this.meta.actionLabel,
           actionIcon: this.meta.actionIcon,
+          altLabel: this.meta.altLabel,
+          altIcon: this.meta.altIcon,
         });
       }
     } else if (this.phase === "countdown" && snap.countLeft !== undefined) {
@@ -284,6 +286,8 @@ export class MinigameManager {
           this.input.setMode(this.meta.ctrlType, {
             actionLabel: this.meta.actionLabel,
             actionIcon: this.meta.actionIcon,
+            altLabel: this.meta.altLabel,
+            altIcon: this.meta.altIcon,
           });
           this.transport.setMinigameSnapshot({
             phase: this.phase,

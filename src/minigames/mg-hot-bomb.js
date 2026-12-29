@@ -100,7 +100,7 @@ export function createHotBomb(ctx) {
     const ang = (i / ids.length) * Math.PI * 2;
     const x = Math.cos(ang) * 5.2;
     const z = Math.sin(ang) * 5.2;
-    pStates[id] = { id, x, z, vx: 0, vz: 0, yaw: -ang, alive: true, deathTime: 0, cd: 0, stun: 0, lastSeq: 0 };
+    pStates[id] = { id, x, z, vx: 0, vz: 0, yaw: -ang, alive: true, deathTime: 0, cd: 0, stun: 0, lastSeq: 0, meleeCd: 0, lastAltSeq: 0, hitImmune: 0 };
     const m = createCharacterMesh(players[id].avatar);
     m.position.set(x, 0, z);
     root.add(m);
@@ -174,8 +174,12 @@ export function createHotBomb(ctx) {
       if (Math.abs(ps.z) > HALF * 0.72) dz -= ps.z * 0.6;
       if (d < 3.6 && ps.cd <= 0 && ps.stun <= 0) action = true;
     }
+    let alt = false;
+    if (ps.id !== holderId && ps.meleeCd <= 0 && ps.stun <= 0 && holderId && pStates[holderId]?.alive) {
+      if (Math.hypot(pStates[holderId].x - ps.x, pStates[holderId].z - ps.z) < 2.2) alt = true;
+    }
     const len = Math.hypot(dx, dz) || 1;
-    return { dx: dx / len, dy: dz / len, action };
+    return { dx: dx / len, dy: dz / len, action, alt };
   }
 
   return {
@@ -204,8 +208,10 @@ export function createHotBomb(ctx) {
         for (const ps of aliveList) {
           ps.cd = Math.max(0, ps.cd - dt);
           ps.stun = Math.max(0, ps.stun - dt);
+          ps.meleeCd = Math.max(0, ps.meleeCd - dt);
+          ps.hitImmune = Math.max(0, ps.hitImmune - dt);
           const isBot = players[ps.id]?.isBot;
-          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 });
+          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0, altSeq: 0 });
           const speed = ps.stun > 0 ? 0 : (ps.id === holderId ? 8.4 : 7.3); // Nositel bomby je o ~15 % rychlejší!
 
           ps.vx += (inp.dx * speed - ps.vx) * Math.min(1, dt * (ps.stun > 0 ? 6 : 10));
@@ -220,6 +226,29 @@ export function createHotBomb(ctx) {
             ps.vz = Math.cos(ps.yaw) * 16.0;
             particles.spawnBurst({ x: ps.x, y: 0.6, z: ps.z }, 0xfef08a, 8, 5, 0.7);
             sfx.playHop();
+          }
+
+          const meleeTrig = isBot ? inp.alt : ((inp.altSeq || 0) > ps.lastAltSeq);
+          if (!isBot) ps.lastAltSeq = inp.altSeq || ps.lastAltSeq;
+          if (meleeTrig && ps.meleeCd <= 0 && ps.stun <= 0) {
+            ps.meleeCd = 1.5;
+            particles.spawnBurst({ x: ps.x + Math.sin(ps.yaw) * 0.9, y: 0.9, z: ps.z + Math.cos(ps.yaw) * 0.9 }, [0xfbbf24, 0xf97316], 10, 6, 0.55);
+            let landedHit = false;
+            for (const o of aliveList) {
+              if (o.id === ps.id || o.hitImmune > 0) continue;
+              const dx = o.x - ps.x, dz = o.z - ps.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 2.4 && d > 0.01) {
+                o.vx = (dx / d) * 11.5;
+                o.vz = (dz / d) * 11.5;
+                o.stun = Math.max(o.stun, 0.45);
+                o.hitImmune = 1.0;
+                flashCharacterHit(meshes[o.id], 0.3);
+                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                landedHit = true;
+              }
+            }
+            if (landedHit) { sfx.playHit(); sm.triggerShake(0.2, 0.12); }
           }
 
           ps.x = clamp(ps.x + ps.vx * dt, -HALF + 0.55, HALF - 0.55);
@@ -263,6 +292,7 @@ export function createHotBomb(ctx) {
         }
 
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 1.5 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.5 : 0);
       }
 
       // Vizuál bomby nad hlavou nositele
@@ -315,7 +345,7 @@ export function createHotBomb(ctx) {
         players: Object.fromEntries(
           Object.entries(pStates).map(([id, p]) => [
             id,
-            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), yaw: Number(p.yaw.toFixed(2)), a: p.alive ? 1 : 0, dt: p.deathTime || 0, cd: Number(p.cd.toFixed(2)), st: p.stun > 0 ? 1 : 0 },
+            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), yaw: Number(p.yaw.toFixed(2)), a: p.alive ? 1 : 0, dt: p.deathTime || 0, cd: Number(p.cd.toFixed(2)), st: p.stun > 0 ? 1 : 0, mcd: Number(p.meleeCd.toFixed(2)) },
           ])
         ),
       };
@@ -339,8 +369,10 @@ export function createHotBomb(ctx) {
           ps.deathTime = sp.dt;
           ps.cd = sp.cd || 0;
           ps.stun = sp.st ? 0.25 : 0;
+          ps.meleeCd = sp.mcd || 0;
         }
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 1.5 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.5 : 0);
       }
     },
 

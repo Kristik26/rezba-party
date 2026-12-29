@@ -14,7 +14,7 @@ import {
   getAvatar,
   uid,
 } from "../config/constants.js";
-import { CHEST_SPOTS, GRAVEYARD_TILE_ID, findTileBefore, getTile, shortestDistTo, undirectedTileDist } from "./board-map.js";
+import { BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, findTileBefore, getTile, shortestDistTo, undirectedTileDist } from "./board-map.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -682,7 +682,8 @@ export class BoardController {
         }
       } else if (itemId === "ufo_abduct" && target && target.id !== p.id) {
         const candidates = [];
-        for (let tid = 0; tid < 36; tid++) {
+        for (const tile of BOARD_TILES) {
+          const tid = tile.id;
           if (tid === GRAVEYARD_TILE_ID || tid === target.tileId || tid === this.state.chestTileId) continue;
           candidates.push({ id: tid, dist: shortestDistTo(tid, this.state.chestTileId) });
         }

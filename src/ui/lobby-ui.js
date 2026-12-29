@@ -411,8 +411,8 @@ export class LobbyUI {
           <div><b>💀 Krev a smrt:</b> Když ti HP klesnou na 0, přijdeš o 40 % klíčů a vracíš se na Start s plným zdravím.</div>
           <div><b>✅ Start hry:</b> Vyber <b>Cíl pohárů (2/3/5/7 🏆)</b> a jakmile všichni hráči (až 8) kliknou <b>READY</b>, hostitel hru odstartuje.</div>
           <div><b>🔄 Pořadí tahů:</b> První kolo určuje úvodní hod kostkou. Každé další kolo na mapě se hraje přesně podle umístění z právě odehrané minihry (1. → poslední).</div>
-          <div><b>🗺️ Souostroví Lebek:</b> 52 hlavních políček ve 4 biomech (přístav, džungle, sopka, pevnost), 4 zkratky, 🚀 děla přes mapu, 🎁 předměty, 💀 Smrtka, 🪦 Hřbitov i ⚔️ souboje! Za klíče se kupuje jen truhla s pohárem — po nákupu se přesune jinam.</div>
-          <div><b>🎮 ${MINIGAMES.length} miniher:</b> Všechny tvé top minihry (Horká bomba, Ledové sumo, 4-patrové dlaždice, Zloději mincí, Laserová ruleta, Král kopečku, Minové pole paměti, 96m Červená/zelená, Přeplněný bunkr, Raketové prsty) + 3-minutové strategické maratony!</div>
+          <div><b>🗺️ Souostroví Lebek:</b> Zvětšená mapa (+55 %) se <b>79 hlavními políčky</b> ve 4 biomech (přístav + pirátská hospoda, džungle + pyramida, sopka, pevnost), <b>5 mosty/zkratkami</b>, <b>2 páry 🚀 děl</b>, 🎁 předměty, 💀 Smrtkou, 🪦 Hřbitovem i ⚔️ souboji!</div>
+          <div><b>🎮 ${MINIGAMES.length} miniher:</b> Všechny tvé top minihry + 3-minutové strategické maratony. Většina arénových miniher má i vedlejší tlačítko <b>👊 RÁNA</b> (klávesa <code>E</code> / <code>Shift</code>) pro odstrkování a mlácení soupeřů!</div>
           <div><b>📱 Ovládání:</b> Na mobilu palec vlevo = joystick, palec vpravo = šťouch/sprint. Na PC funguje WASD / šipky + mezerník.</div>
         </div>
         <button id="help-close" class="btn btn-gold btn-block" style="margin-top:14px;" type="button">Rozumím!</button>

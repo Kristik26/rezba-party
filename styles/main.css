@@ -1000,11 +1000,39 @@ html, body {
 
 .action-zone {
   position: absolute;
-  right: calc(var(--safe-right) + 22px);
-  bottom: calc(var(--safe-bottom) + 26px);
+  right: calc(var(--safe-right) + 20px);
+  bottom: calc(var(--safe-bottom) + 24px);
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
   pointer-events: auto;
   touch-action: none;
 }
+
+.alt-action-btn {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.72);
+  background: radial-gradient(circle at 35% 28%, #fbbf24, #ea580c 72%, #7c2d12);
+  color: #fff;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-shadow: 0 7px 20px rgba(0, 0, 0, 0.45), inset 0 2px 6px rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.alt-action-btn:active, .alt-action-btn.pressed { transform: scale(0.9); }
+.alt-action-btn.cooling { filter: grayscale(0.45) brightness(0.78); }
+#alt-action-icon { font-size: 24px; line-height: 1; }
+#alt-action-label { font-size: 9px; font-weight: 900; letter-spacing: 0.04em; }
 
 .action-btn {
   position: relative;
@@ -1676,6 +1704,8 @@ html, body {
   .avatar-grid { grid-template-columns: repeat(8, 1fr); }
   .brand-title { font-size: 28px; }
   .action-btn { width: 80px; height: 80px; }
+  .alt-action-btn { width: 64px; height: 64px; }
+  .action-zone { gap: 8px; right: calc(var(--safe-right) + 12px); bottom: calc(var(--safe-bottom) + 18px); }
   .joystick-base { width: 108px; height: 108px; margin-left: -54px; margin-top: -54px; }
   .reflex-btn { height: 86px; font-size: 24px; }
 }

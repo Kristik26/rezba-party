@@ -90,7 +90,7 @@ export function createLaserSpin(ctx) {
     const ang = (i / ids.length) * Math.PI * 2 + 0.6;
     const x = Math.cos(ang) * 5.2;
     const z = Math.sin(ang) * 5.2;
-    pStates[id] = { id, x, y: 0, z, vx: 0, vy: 0, vz: 0, yaw: -ang, alive: true, deathTime: 0, lastSeq: 0, stun: 0 };
+    pStates[id] = { id, x, y: 0, z, vx: 0, vy: 0, vz: 0, yaw: -ang, alive: true, deathTime: 0, lastSeq: 0, stun: 0, meleeCd: 0, lastAltSeq: 0, hitImmune: 0 };
     const m = createCharacterMesh(players[id].avatar);
     m.position.set(x, 0, z);
     root.add(m);
@@ -121,12 +121,20 @@ export function createLaserSpin(ctx) {
   }
 
   function botInput(ps) {
-    let action = false;
+    let action = false, alt = false;
     const angles = activeAngles();
     for (const a of angles) {
       if (distToBeam(ps.x, ps.z, a) < 1.55 && ps.y <= 0.05 && Math.random() < 0.72) {
         action = true;
         break;
+      }
+    }
+    if (ps.meleeCd <= 0 && ps.stun <= 0) {
+      for (const o of Object.values(pStates)) {
+        if (o.id !== ps.id && o.alive && Math.hypot(o.x - ps.x, o.z - ps.z) < 2.1 && Math.random() < 0.25) {
+          alt = true;
+          break;
+        }
       }
     }
     const distC = Math.hypot(ps.x, ps.z) || 1;
@@ -135,7 +143,7 @@ export function createLaserSpin(ctx) {
     const dx = tx - ps.x;
     const dz = tz - ps.z;
     const len = Math.hypot(dx, dz) || 1;
-    return { dx: dx / len, dy: dz / len, action };
+    return { dx: dx / len, dy: dz / len, action, alt };
   }
 
   return {
@@ -167,8 +175,10 @@ export function createLaserSpin(ctx) {
           }
           aliveCount += 1;
           ps.stun = Math.max(0, ps.stun - dt);
+          ps.meleeCd = Math.max(0, ps.meleeCd - dt);
+          ps.hitImmune = Math.max(0, ps.hitImmune - dt);
           const isBot = players[ps.id]?.isBot;
-          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 });
+          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0, altSeq: 0 });
           const spd = ps.stun > 0 ? 1.5 : 7.0;
 
           ps.vx += (inp.dx * spd - ps.vx) * Math.min(1, dt * (ps.stun > 0 ? 2.5 : 9));
@@ -179,6 +189,30 @@ export function createLaserSpin(ctx) {
           if (jumpTrig && ps.y <= 0.04 && ps.stun <= 0) {
             ps.vy = 11.4;
             sfx.playHop();
+          }
+
+          const meleeTrig = isBot ? inp.alt : ((inp.altSeq || 0) > ps.lastAltSeq);
+          if (!isBot) ps.lastAltSeq = inp.altSeq || ps.lastAltSeq;
+          if (meleeTrig && ps.meleeCd <= 0 && ps.stun <= 0) {
+            ps.meleeCd = 1.35;
+            particles.spawnBurst({ x: ps.x + Math.sin(ps.yaw) * 0.9, y: ps.y + 0.9, z: ps.z + Math.cos(ps.yaw) * 0.9 }, [0xfbbf24, 0xf97316], 10, 6, 0.55);
+            let landedHit = false;
+            for (const o of Object.values(pStates)) {
+              if (o.id === ps.id || !o.alive || o.hitImmune > 0) continue;
+              if (Math.abs(o.y - ps.y) > 1.8) continue;
+              const dx = o.x - ps.x, dz = o.z - ps.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 2.35 && d > 0.01) {
+                o.vx = (dx / d) * 11.5;
+                o.vz = (dz / d) * 11.5;
+                o.stun = 0.45;
+                o.hitImmune = 0.95;
+                flashCharacterHit(meshes[o.id], 0.3);
+                particles.spawnBurst({ x: o.x, y: o.y + 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                landedHit = true;
+              }
+            }
+            if (landedHit) { sfx.playHit(); sm.triggerShake(0.2, 0.12); }
           }
 
           ps.vy -= 28 * dt;
@@ -238,6 +272,7 @@ export function createLaserSpin(ctx) {
         }
 
         ctx.setCooldown(pStates[myId] && pStates[myId].y > 0.05 ? 0.8 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.35 : 0);
         if (aliveCount <= 1 && ids.length > 1) return { finished: true };
       }
 
@@ -279,7 +314,7 @@ export function createLaserSpin(ctx) {
         players: Object.fromEntries(
           Object.entries(pStates).map(([id, p]) => [
             id,
-            { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), z: Number(p.z.toFixed(2)), yaw: Number(p.yaw.toFixed(2)), a: p.alive ? 1 : 0, dt: p.deathTime || 0, st: p.stun > 0 ? 1 : 0 },
+            { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), z: Number(p.z.toFixed(2)), yaw: Number(p.yaw.toFixed(2)), a: p.alive ? 1 : 0, dt: p.deathTime || 0, st: p.stun > 0 ? 1 : 0, mcd: Number(p.meleeCd.toFixed(2)) },
           ])
         ),
       };
@@ -303,8 +338,10 @@ export function createLaserSpin(ctx) {
           ps.alive = Boolean(sp.a);
           ps.deathTime = sp.dt;
           ps.stun = sp.st ? 0.25 : 0;
+          ps.meleeCd = sp.mcd || 0;
         }
         ctx.setCooldown(pStates[myId] && pStates[myId].y > 0.05 ? 0.8 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.35 : 0);
       }
     },
 

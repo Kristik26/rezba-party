@@ -53,7 +53,7 @@ export function createPaintChaos(ctx) {
     const ang = (i / ids.length) * Math.PI * 2;
     const x = Math.cos(ang) * 5.2;
     const z = Math.sin(ang) * 5.2;
-    pStates[id] = { id, idx: i, x, z, vx: 0, vz: 0, yaw: -ang, score: 0, cd: 0, lastSeq: 0 };
+    pStates[id] = { id, idx: i, x, z, vx: 0, vz: 0, yaw: -ang, score: 0, cd: 0, lastSeq: 0, meleeCd: 0, lastAltSeq: 0, stun: 0, hitImmune: 0 };
     const m = createCharacterMesh(players[id].avatar);
     m.position.set(x, 0, z);
     root.add(m);
@@ -102,9 +102,15 @@ export function createPaintChaos(ctx) {
         if (d < bd) { bd = d; bestX = wx; bestZ = wz; }
       }
     }
+    let alt = false;
+    if (ps.meleeCd <= 0 && ps.stun <= 0) {
+      for (const o of Object.values(pStates)) {
+        if (o.id !== ps.id && Math.hypot(o.x - ps.x, o.z - ps.z) < 2.1) { alt = true; break; }
+      }
+    }
     const dx = bestX - ps.x, dz = bestZ - ps.z;
     const len = Math.hypot(dx, dz) || 1;
-    return { dx: dx / len, dy: dz / len, action: ps.cd <= 0 && unownedNear >= 4 };
+    return { dx: dx / len, dy: dz / len, action: ps.cd <= 0 && unownedNear >= 4, alt };
   }
 
   let elapsed = 0;
@@ -116,18 +122,21 @@ export function createPaintChaos(ctx) {
       if (isHost) {
         for (const ps of Object.values(pStates)) {
           ps.cd = Math.max(0, ps.cd - dt);
+          ps.meleeCd = Math.max(0, ps.meleeCd - dt);
+          ps.stun = Math.max(0, ps.stun - dt);
+          ps.hitImmune = Math.max(0, ps.hitImmune - dt);
           const isBot = players[ps.id]?.isBot;
-          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 });
-          const speed = 7.8;
-          ps.vx += (inp.dx * speed - ps.vx) * Math.min(1, dt * 11);
-          ps.vz += (inp.dy * speed - ps.vz) * Math.min(1, dt * 11);
-          if (Math.hypot(inp.dx, inp.dy) > 0.15) ps.yaw = Math.atan2(inp.dx, inp.dy);
+          const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0, altSeq: 0 });
+          const speed = ps.stun > 0 ? 1.8 : 7.8;
+          ps.vx += (inp.dx * speed - ps.vx) * Math.min(1, dt * (ps.stun > 0 ? 3 : 11));
+          ps.vz += (inp.dy * speed - ps.vz) * Math.min(1, dt * (ps.stun > 0 ? 3 : 11));
+          if (ps.stun <= 0 && Math.hypot(inp.dx, inp.dy) > 0.15) ps.yaw = Math.atan2(inp.dx, inp.dy);
 
           const trig = isBot ? inp.action : ((inp.actionSeq || 0) > ps.lastSeq);
           if (!isBot) ps.lastSeq = inp.actionSeq || ps.lastSeq;
           const cell = worldToCell(ps.x, ps.z);
 
-          if (trig && ps.cd <= 0) {
+          if (trig && ps.cd <= 0 && ps.stun <= 0) {
             ps.cd = 5.0;
             for (let dr = -1; dr <= 1; dr++) {
               for (let dc = -1; dc <= 1; dc++) {
@@ -149,6 +158,29 @@ export function createPaintChaos(ctx) {
             }
           }
 
+          const meleeTrig = isBot ? inp.alt : ((inp.altSeq || 0) > ps.lastAltSeq);
+          if (!isBot) ps.lastAltSeq = inp.altSeq || ps.lastAltSeq;
+          if (meleeTrig && ps.meleeCd <= 0 && ps.stun <= 0) {
+            ps.meleeCd = 1.3;
+            particles.spawnBurst({ x: ps.x + Math.sin(ps.yaw) * 0.9, y: 0.9, z: ps.z + Math.cos(ps.yaw) * 0.9 }, [0xfbbf24, 0xf97316], 10, 6, 0.55);
+            let landedHit = false;
+            for (const o of Object.values(pStates)) {
+              if (o.id === ps.id || o.hitImmune > 0) continue;
+              const dx = o.x - ps.x, dz = o.z - ps.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 2.35 && d > 0.01) {
+                o.vx = (dx / d) * 11.0;
+                o.vz = (dz / d) * 11.0;
+                o.stun = 0.5;
+                o.hitImmune = 0.9;
+                flashCharacterHit(meshes[o.id], 0.3);
+                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                landedHit = true;
+              }
+            }
+            if (landedHit) { sfx.playHit(); sm.triggerShake(0.2, 0.12); }
+          }
+
           ps.x = clamp(ps.x + ps.vx * dt, -HALF + 0.45, HALF - 0.45);
           ps.z = clamp(ps.z + ps.vz * dt, -HALF + 0.45, HALF - 0.45);
           const nc = worldToCell(ps.x, ps.z);
@@ -156,6 +188,7 @@ export function createPaintChaos(ctx) {
         }
         recountScores();
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 5.0 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.3 : 0);
       }
 
       // Synchronizuj barvy dlaždic
@@ -169,7 +202,7 @@ export function createPaintChaos(ctx) {
         const m = meshes[id];
         m.position.set(ps.x, 0.08, ps.z);
         m.rotation.y = ps.yaw;
-        animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), active: id === myId });
+        animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId });
       }
 
       return {
@@ -184,7 +217,7 @@ export function createPaintChaos(ctx) {
         players: Object.fromEntries(
           Object.entries(pStates).map(([id, p]) => [
             id,
-            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), y: Number(p.yaw.toFixed(2)), s: p.score, cd: Number(p.cd.toFixed(2)) },
+            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), y: Number(p.yaw.toFixed(2)), s: p.score, cd: Number(p.cd.toFixed(2)), mcd: Number(p.meleeCd.toFixed(2)), st: p.stun > 0 ? 1 : 0 },
           ])
         ),
       };
@@ -207,8 +240,11 @@ export function createPaintChaos(ctx) {
           ps.yaw = sp.y;
           ps.score = sp.s;
           ps.cd = sp.cd || 0;
+          ps.meleeCd = sp.mcd || 0;
+          ps.stun = sp.st ? 0.25 : 0;
         }
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 5.0 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.3 : 0);
       }
     },
 

@@ -20,6 +20,11 @@ export class InputController {
     this.actionLabel = document.getElementById("action-btn-label");
     this.cooldownCircle = this.actionBtn?.querySelector(".cooldown-ring circle");
 
+    this.altActionBtn = document.getElementById("alt-action-btn");
+    this.altActionIcon = document.getElementById("alt-action-icon");
+    this.altActionLabel = document.getElementById("alt-action-label");
+    this.altActionCooldownCircle = this.altActionBtn?.querySelector(".cooldown-ring circle");
+
     this.reflexWrap = document.getElementById("reflex-control");
     this.reflexBtn = document.getElementById("reflex-btn");
     this.reflexText = document.getElementById("reflex-btn-text");
@@ -120,6 +125,19 @@ export class InputController {
     this.actionBtn.addEventListener("pointerup", endAction);
     this.actionBtn.addEventListener("pointercancel", endAction);
 
+    // Sekundární tlačítko RÁNA (melee úder v arénách)
+    this.altActionBtn?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.altActionBtn.setPointerCapture?.(e.pointerId);
+      this.altSeq += 1;
+      this.altActionBtn.classList.add("pressed");
+    });
+    const endAltAction = () => {
+      this.altActionBtn?.classList.remove("pressed");
+    };
+    this.altActionBtn?.addEventListener("pointerup", endAltAction);
+    this.altActionBtn?.addEventListener("pointercancel", endAltAction);
+
     // Reflex tlačítko
     this.reflexBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -215,6 +233,17 @@ export class InputController {
       this.actionLabel.textContent = opts.actionLabel || "ŠŤOUCH";
       this.actionIcon.textContent = opts.actionIcon || "💥";
       this.setCooldown(0);
+      if (this.altActionBtn) {
+        const hasAlt = Boolean(opts.altLabel);
+        this.altActionBtn.classList.toggle("hidden", !hasAlt);
+        if (hasAlt) {
+          this.altActionLabel.textContent = opts.altLabel;
+          this.altActionIcon.textContent = opts.altIcon || "👊";
+          this.setAltCooldown(0);
+        }
+      }
+    } else if (this.altActionBtn) {
+      this.altActionBtn.classList.add("hidden");
     }
     if (mode === "rocket") {
       this.setRocketSabotage(false);
@@ -241,10 +270,16 @@ export class InputController {
   }
 
   setAltCooldown(fraction) {
-    if (!this.rgCooldownCircle || !this.rgPebbleBtn) return;
     const f = clamp(fraction, 0, 1);
-    this.rgCooldownCircle.style.strokeDashoffset = String(283 * f);
-    this.rgPebbleBtn.classList.toggle("cooling", f > 0.05);
+    const offset = String(283 * f);
+    if (this.rgCooldownCircle && this.rgPebbleBtn) {
+      this.rgCooldownCircle.style.strokeDashoffset = offset;
+      this.rgPebbleBtn.classList.toggle("cooling", f > 0.05);
+    }
+    if (this.altActionCooldownCircle && this.altActionBtn) {
+      this.altActionCooldownCircle.style.strokeDashoffset = offset;
+      this.altActionBtn.classList.toggle("cooling", f > 0.05);
+    }
   }
 
   setRedGreenLabel(cls, text) {
