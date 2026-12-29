@@ -211,40 +211,136 @@ function buildWood() {
 
 function buildIce() {
   const { c, ctx } = makeCanvas(256);
-  ctx.fillStyle = "#93e5f8";
+  ctx.fillStyle = "#b8ecfc";
   ctx.fillRect(0, 0, 256, 256);
-  // Měkké bezešvé mrazivé plochy
-  for (let i = 0; i < 28; i++) {
+
+  // Čisté geometrické ledové fazety (bez překrývajících se kruhů!)
+  const facets = [
+    [[0, 0], [118, 0], [88, 92], [0, 74]],
+    [[118, 0], [256, 0], [218, 108], [88, 92]],
+    [[0, 74], [88, 92], [112, 198], [0, 184]],
+    [[88, 92], [218, 108], [186, 212], [112, 198]],
+    [[218, 108], [256, 108], [256, 256], [186, 212]],
+    [[0, 184], [112, 198], [94, 256], [0, 256]],
+    [[112, 198], [186, 212], [256, 256], [94, 256]],
+  ];
+  const shades = [
+    "rgba(224, 242, 254, 0.55)",
+    "rgba(125, 211, 252, 0.34)",
+    "rgba(186, 230, 253, 0.48)",
+    "rgba(56, 189, 248, 0.18)",
+  ];
+  facets.forEach((poly, idx) => {
+    ctx.fillStyle = shades[idx % shades.length];
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // Ostré krystalické praskliny
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
+  ctx.lineWidth = 2.2;
+  for (const poly of facets) {
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Jemný jinovatkový třpyt
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.65)" : "rgba(186,230,253,0.45)";
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2.5, 2.5);
+  }
+  return finalizeTexture(c, 2, 2);
+}
+
+function buildCyberMetal() {
+  const { c, ctx } = makeCanvas(256);
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(0, 0, 256, 256);
+  const step = 64;
+  for (let y = 0; y < 256; y += step) {
+    for (let x = 0; x < 256; x += step) {
+      const alt = ((x / step) + (y / step)) % 2 === 0;
+      ctx.fillStyle = alt ? "#263449" : "#1f2c3f";
+      ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 3, y + 3, step - 6, step - 6);
+      // Drobné nýty
+      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      for (const [rx, ry] of [[8, 8], [step - 8, 8], [8, step - 8], [step - 8, step - 8]]) {
+        ctx.beginPath();
+        ctx.arc(x + rx, y + ry, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  // Jemné broušené linky
+  ctx.fillStyle = "rgba(255,255,255,0.03)";
+  for (let i = 0; i < 64; i++) ctx.fillRect(0, i * 4, 256, 1);
+  return finalizeTexture(c, 3, 3);
+}
+
+function buildArenaStone() {
+  const { c, ctx } = makeCanvas(256);
+  ctx.fillStyle = "#a39175";
+  ctx.fillRect(0, 0, 256, 256);
+  const rows = 4;
+  const rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    const off = r % 2 === 0 ? 0 : 32;
+    for (let col = -1; col < 5; col++) {
+      const x = col * 64 + off;
+      const y = r * rh;
+      const v = 182 + ((r * 13 + col * 23 + 100) % 24);
+      ctx.fillStyle = `rgb(${v + 12}, ${v - 2}, ${v - 28})`;
+      ctx.fillRect(x + 3, y + 3, 58, rh - 6);
+      ctx.fillStyle = "rgba(255,255,255,0.16)";
+      ctx.fillRect(x + 3, y + 3, 58, 5);
+      ctx.fillStyle = "rgba(68,51,30,0.18)";
+      ctx.fillRect(x + 3, y + rh - 8, 58, 5);
+    }
+  }
+  return finalizeTexture(c, 3, 3);
+}
+
+function buildCavernFloor() {
+  const { c, ctx } = makeCanvas(256);
+  ctx.fillStyle = "#243045";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 200; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "rgba(71, 85, 105, 0.25)" : "rgba(15, 23, 42, 0.25)";
+    ctx.beginPath();
+    ctx.arc(Math.random() * 256, Math.random() * 256, 5 + Math.random() * 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 12; i++) {
+    ctx.beginPath();
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const r = 18 + Math.random() * 34;
-    const tint = i % 2 === 0 ? "rgba(224, 242, 254, 0.42)" : "rgba(56, 189, 248, 0.25)";
-    drawWrapped(ctx, 256, (ox, oy) => {
-      ctx.fillStyle = tint;
-      ctx.beginPath();
-      ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
-      ctx.fill();
-    });
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60);
+    ctx.stroke();
   }
-  // Bezešvé krystalické praskliny
-  ctx.strokeStyle = "rgba(255,255,255,0.68)";
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 16; i++) {
-    let x = Math.random() * 256;
-    let y = Math.random() * 256;
-    const pts = [[x, y]];
-    for (let s = 0; s < 3; s++) {
-      x += (Math.random() - 0.5) * 44;
-      y += (Math.random() - 0.5) * 44;
-      pts.push([x, y]);
-    }
-    drawWrapped(ctx, 256, (ox, oy) => {
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0] + ox, pts[0][1] + oy);
-      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0] + ox, pts[k][1] + oy);
-      ctx.stroke();
-    });
-  }
+  return finalizeTexture(c, 3, 3);
+}
+
+function buildArenaGrid() {
+  const { c, ctx } = makeCanvas(128);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = "#f1f5f9";
+  ctx.fillRect(4, 4, 120, 120);
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.14)";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 124, 124);
   return finalizeTexture(c, 1, 1);
 }
 
@@ -296,6 +392,10 @@ const BUILDERS = {
   ice: buildIce,
   desert: buildDesert,
   disco: buildDisco,
+  cyber_metal: buildCyberMetal,
+  arena_stone: buildArenaStone,
+  cavern_floor: buildCavernFloor,
+  arena_grid: buildArenaGrid,
 };
 
 export function getTexture(kind) {

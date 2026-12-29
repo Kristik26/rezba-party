@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { getTexture, createCloudCluster } from "./textures.js";
+import { createStylizedWaterMaterial, updateWaterMaterial } from "./water-shader.js";
 import { AVATARS } from "../config/constants.js";
 
 /**
@@ -181,6 +182,7 @@ export function createArenaEnvironment(mgId, root) {
     gulls: [],
     clouds: null,
     scrollTex: null,
+    waterMats: [],
     scrollSpeedX: 0.025,
     scrollSpeedY: 0.018,
   };
@@ -196,10 +198,10 @@ export function createArenaEnvironment(mgId, root) {
       const z = Math.sin(a) * radius;
       stand.position.set(x, baseY, z);
       stand.lookAt(0, baseY + 0.8, 0);
-      // Kamenný podstavec pod tribunou (aby neplavala nad lávou/mořem)
+      // Kamenný podstavec pod tribunou (zesvětlená břidlice pro lepší čitelnost)
       const plinth = new THREE.Mesh(
         new THREE.CylinderGeometry(3.3, 3.8, 3.6, 8),
-        new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.86, flatShading: true })
       );
       plinth.position.y = -1.8;
       stand.add(plinth);
@@ -223,8 +225,8 @@ export function createArenaEnvironment(mgId, root) {
       decor.add(lavaSea);
     }
 
-    // Ostré čedičové útesy a žhavé krystaly kolem arény
-    const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x3f3733, roughness: 0.92, flatShading: true });
+    // Ostré čedičové útesy a žhavé krystaly kolem arény (zesvětlené pro low-poly kontrast)
+    const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x6b6058, roughness: 0.88, flatShading: true });
     const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
     const R = cfg.innerR;
     for (let i = 0; i < 14; i++) {
@@ -260,12 +262,18 @@ export function createArenaEnvironment(mgId, root) {
     decor.add(anim.clouds);
 
     if (cfg.addBaseSea) {
-      const waterTex = getTexture("water");
-      anim.scrollTex = waterTex;
-      const sea = new THREE.Mesh(
-        new THREE.PlaneGeometry(160, 160),
-        new THREE.MeshStandardMaterial({ map: waterTex, color: 0x0369a1, roughness: 0.25, metalness: 0.22 })
-      );
+      const seaMat = createStylizedWaterMaterial({
+        deepColor: 0x0c4a6e,
+        midColor: 0x0e7490,
+        shallowColor: 0x22d3ee,
+        foamColor: 0xf0f9ff,
+        fogColor: 0x1e3a5f,
+        fogNear: 38,
+        fogFar: 92,
+        islands: [{ x: 0, z: 0, rx: cfg.innerR + 0.5, rz: cfg.innerR + 0.5 }],
+      });
+      anim.waterMats.push(seaMat);
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(160, 160, 20, 20), seaMat);
       sea.rotation.x = -Math.PI / 2;
       sea.position.y = -2.1;
       decor.add(sea);
@@ -273,7 +281,7 @@ export function createArenaEnvironment(mgId, root) {
       // Písečný ostrovní prstenec pod arénou
       const island = new THREE.Mesh(
         new THREE.CylinderGeometry(cfg.innerR + 0.8, cfg.innerR + 3.4, 2.2, 24),
-        new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 })
+        new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xf3daa0, roughness: 0.88 })
       );
       island.position.y = -1.55;
       decor.add(island);
@@ -301,10 +309,18 @@ export function createArenaEnvironment(mgId, root) {
   } else if (cfg.kind === "temple") {
     const R = cfg.innerR;
     if (cfg.addBaseMoat) {
-      const moat = new THREE.Mesh(
-        new THREE.PlaneGeometry(150, 150),
-        new THREE.MeshStandardMaterial({ map: getTexture("water"), color: 0x0d9488, roughness: 0.22, metalness: 0.25 })
-      );
+      const moatMat = createStylizedWaterMaterial({
+        deepColor: 0x0f766e,
+        midColor: 0x0d9488,
+        shallowColor: 0x2dd4bf,
+        foamColor: 0xccfbf1,
+        fogColor: 0x134e4a,
+        fogNear: 36,
+        fogFar: 88,
+        islands: [{ x: 0, z: 0, rx: cfg.innerR - 0.5, rz: cfg.innerR - 0.5 }],
+      });
+      anim.waterMats.push(moatMat);
+      const moat = new THREE.Mesh(new THREE.PlaneGeometry(150, 150, 18, 18), moatMat);
       moat.rotation.x = -Math.PI / 2;
       moat.position.y = -1.85;
       decor.add(moat);
@@ -347,12 +363,18 @@ export function createArenaEnvironment(mgId, root) {
     decor.add(anim.clouds);
 
     if (cfg.addBaseSea) {
-      const waterTex = getTexture("water");
-      anim.scrollTex = waterTex;
-      const ocean = new THREE.Mesh(
-        new THREE.PlaneGeometry(170, 170),
-        new THREE.MeshStandardMaterial({ map: waterTex, roughness: 0.22, metalness: 0.2 })
-      );
+      const oceanMat = createStylizedWaterMaterial({
+        deepColor: 0x0c578a,
+        midColor: 0x0e80a8,
+        shallowColor: 0x22d3ee,
+        foamColor: 0xf0f9ff,
+        fogColor: 0x0e5e8a,
+        fogNear: 38,
+        fogFar: 94,
+        islands: [{ x: 0, z: 0, rx: cfg.innerR - 1.5, rz: cfg.innerR - 1.5 }],
+      });
+      anim.waterMats.push(oceanMat);
+      const ocean = new THREE.Mesh(new THREE.PlaneGeometry(170, 170, 20, 20), oceanMat);
       ocean.rotation.x = -Math.PI / 2;
       ocean.position.y = -1.75;
       decor.add(ocean);
@@ -417,14 +439,16 @@ export function createArenaEnvironment(mgId, root) {
     decor.add(crossBar);
   } else if (cfg.kind === "arctic") {
     const R = cfg.innerR;
-    addBackArcStands(R + 2.8, 3, 0x38bdf8, 0xe0f2fe, -0.9);
+    addBackArcStands(R + 3.8, 3, 0x38bdf8, 0xe0f2fe, -0.9);
 
-    // Zářící ledové krystaly a polární záře
-    const cryMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.15 });
-    for (let i = 0; i < 8; i++) {
-      const a = -Math.PI + (i / 7) * Math.PI;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.8 + (i % 2) * 1.1, 5), cryMat);
-      c.position.set(Math.cos(a) * (R + 2.0), -1.2, Math.sin(a) * (R + 2.0));
+    // Zářící ledové krystaly přísně mezi tribunami (nikdy do nich nezasahují!)
+    const standAngles = [-Math.PI * 0.85, -Math.PI * 0.5, -Math.PI * 0.15];
+    const cryMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.55, roughness: 0.18, flatShading: true });
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI * 1.02 + (i / 5) * Math.PI * 1.04;
+      if (standAngles.some((sa) => Math.abs(sa - a) < 0.28)) continue;
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.9 + (i % 2) * 1.2, 5), cryMat);
+      c.position.set(Math.cos(a) * (R + 2.6), -1.1, Math.sin(a) * (R + 2.6));
       c.rotation.z = ((i % 3) - 1) * 0.18;
       decor.add(c);
     }
@@ -476,7 +500,7 @@ export function createArenaEnvironment(mgId, root) {
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.55;
     decor.add(ground);
-    const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.9 });
+    const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x7d8ea3, roughness: 0.86, flatShading: true });
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + 0.12;
       if (Math.sin(a) > 0.78) continue;
@@ -627,6 +651,7 @@ export function createArenaEnvironment(mgId, root) {
     group: decor,
     update(dt, elapsed) {
       if (anim.clouds?.userData?.update) anim.clouds.userData.update(dt, elapsed);
+      for (const wm of anim.waterMats) updateWaterMaterial(wm, elapsed);
       if (anim.scrollTex) {
         anim.scrollTex.offset.x += dt * anim.scrollSpeedX;
         anim.scrollTex.offset.y += dt * anim.scrollSpeedY;

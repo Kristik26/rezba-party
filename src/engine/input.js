@@ -58,6 +58,8 @@ export class InputController {
     this.tapY = 0;
     this.onReflexTap = null;
     this.mode = "none";
+    this._wasCooling = false;
+    this._wasAltCooling = false;
 
     this._bindEvents();
   }
@@ -74,6 +76,7 @@ export class InputController {
       this.joyBase.style.left = `${e.clientX - rect.left}px`;
       this.joyBase.style.top = `${e.clientY - rect.top}px`;
       this.joyBase.classList.remove("hidden");
+      this.joyBase.classList.add("active");
       this.joyHint?.classList.add("hidden");
       this.joyThumb.style.transform = `translate(0px, 0px)`;
       this.touchDx = 0;
@@ -91,6 +94,8 @@ export class InputController {
       const cx = rawX * scale;
       const cy = rawY * scale;
       this.joyThumb.style.transform = `translate(${cx}px, ${cy}px)`;
+      this.joyBase.style.setProperty("--jx", `${(cx / max).toFixed(2)}`);
+      this.joyBase.style.setProperty("--jy", `${(cy / max).toFixed(2)}`);
       this.touchDx = clamp(cx / max, -1, 1);
       this.touchDy = clamp(cy / max, -1, 1);
     });
@@ -101,6 +106,7 @@ export class InputController {
       this.touchDx = 0;
       this.touchDy = 0;
       this.joyBase.classList.add("hidden");
+      this.joyBase.classList.remove("active");
       this.joyHint?.classList.remove("hidden");
       this.joyThumb.style.transform = `translate(0px, 0px)`;
     };
@@ -190,11 +196,13 @@ export class InputController {
         if (k === " " || k === "enter" || this.mode === "red_green") {
           this.actionPressed = true;
           this.actionSeq += 1;
+          this.actionBtn?.classList.add("pressed");
           if (this.mode === "reflex") this.onReflexTap?.();
         }
       }
       if (!this.keys.has(k) && (k === "e" || k === "shift")) {
         this.altSeq += 1;
+        this.altActionBtn?.classList.add("pressed");
       }
       this.keys.add(k);
     });
@@ -204,6 +212,10 @@ export class InputController {
       this.keys.delete(k);
       if (k === " " || k === "enter" || (this.mode === "red_green" && (k === "w" || k === "arrowup"))) {
         this.actionPressed = false;
+        this.actionBtn?.classList.remove("pressed");
+      }
+      if (k === "e" || k === "shift") {
+        this.altActionBtn?.classList.remove("pressed");
       }
     });
   }
@@ -257,6 +269,7 @@ export class InputController {
       this.touchDx = 0;
       this.touchDy = 0;
       this.joyBase.classList.add("hidden");
+      this.joyBase.classList.remove("active");
       this.joyHint?.classList.remove("hidden");
     }
   }
@@ -266,19 +279,33 @@ export class InputController {
     const f = clamp(fraction, 0, 1);
     const circ = 283;
     this.cooldownCircle.style.strokeDashoffset = String(circ * f);
-    this.actionBtn.classList.toggle("cooling", f > 0.05);
+    const cooling = f > 0.05;
+    if (this._wasCooling && !cooling) {
+      this.actionBtn.classList.remove("ready-pop");
+      void this.actionBtn.offsetWidth;
+      this.actionBtn.classList.add("ready-pop");
+    }
+    this._wasCooling = cooling;
+    this.actionBtn.classList.toggle("cooling", cooling);
   }
 
   setAltCooldown(fraction) {
     const f = clamp(fraction, 0, 1);
     const offset = String(283 * f);
+    const cooling = f > 0.05;
     if (this.rgCooldownCircle && this.rgPebbleBtn) {
       this.rgCooldownCircle.style.strokeDashoffset = offset;
-      this.rgPebbleBtn.classList.toggle("cooling", f > 0.05);
+      this.rgPebbleBtn.classList.toggle("cooling", cooling);
     }
     if (this.altActionCooldownCircle && this.altActionBtn) {
       this.altActionCooldownCircle.style.strokeDashoffset = offset;
-      this.altActionBtn.classList.toggle("cooling", f > 0.05);
+      if (this._wasAltCooling && !cooling) {
+        this.altActionBtn.classList.remove("ready-pop");
+        void this.altActionBtn.offsetWidth;
+        this.altActionBtn.classList.add("ready-pop");
+      }
+      this._wasAltCooling = cooling;
+      this.altActionBtn.classList.toggle("cooling", cooling);
     }
   }
 

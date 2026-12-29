@@ -1,9 +1,10 @@
-import { MINIGAMES } from "../config/constants.js";
+import { MINIGAMES, getAvatar } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 import { bgm, getMinigameMusicTheme } from "../audio/bgm.js";
 import { renderAvatarPortrait } from "../ui/avatar-portraits.js";
 import { canFullscreen, isFullscreen, toggleFullscreen } from "../ui/fullscreen.js";
 import { createArenaEnvironment } from "../engine/arena-decor.js";
+import { ShockwavePool } from "../engine/arena-fx.js";
 import { createBombArena } from "./mg-bomb-arena.js";
 import { createFallingTiles } from "./mg-falling-tiles.js";
 import { createMeteorCoins } from "./mg-meteor-coins.js";
@@ -72,6 +73,7 @@ export class MinigameManager {
     this.particles = particles;
     this.trails = trails;
     this.popups = popups;
+    this.shockwaves = new ShockwavePool(sceneManager.effectsRoot);
     this.input = input;
     this.transport = transport;
     this.hudEl = hudEl;
@@ -129,6 +131,7 @@ export class MinigameManager {
     this.particles.clear();
     this.trails?.clear();
     this.popups?.clear();
+    this.shockwaves?.clear();
     this.sm.showMinigame();
 
     this.active = factory({
@@ -140,6 +143,8 @@ export class MinigameManager {
       particles: this.particles,
       trails: this.trails,
       popups: this.popups,
+      shockwaves: this.shockwaves,
+      spawnShockwave: (pos, opts) => this.shockwaves.spawn(pos, opts),
       spawnPopup: (x, y, z, text, opts) => this.popups?.spawn(x, y, z, text, opts),
       setCooldown: (f) => this.input.setCooldown(f),
       setAltCooldown: (f) => this.input.setAltCooldown(f),
@@ -228,6 +233,7 @@ export class MinigameManager {
     this.particles.clear();
     this.trails?.clear();
     this.popups?.clear();
+    this.shockwaves?.clear();
     this._goFlashLeft = 0;
     this.sm.clearMinigame();
   }
@@ -236,6 +242,7 @@ export class MinigameManager {
     if (!this.active || this.phase === "idle" || this.phase === "done") return;
     this._decorElapsed += dt;
     this.arenaDecor?.update(dt, this._decorElapsed);
+    this.shockwaves?.update(dt);
 
     if (this.phase === "intro") {
       const myPayload = {
@@ -417,7 +424,10 @@ export class MinigameManager {
       .map((s) => {
         const p = this.players[s.id];
         if (!p) return "";
-        return `<span class="mg-score-chip ${s.alive === false ? "dead" : ""}">${p.name}: ${s.score}</span>`;
+        const av = getAvatar(p.avatar);
+        const isMe = s.id === this._myId;
+        const dead = s.alive === false;
+        return `<span class="mg-score-chip ${dead ? "dead" : ""} ${isMe ? "is-me" : ""}" style="--pc:${av.hex}">${renderAvatarPortrait(p.avatar, 20)}<span class="mg-sc-name">${p.name}</span><b class="mg-sc-val">${dead ? "💀" : s.score}</b></span>`;
       })
       .join("");
 
