@@ -1,0 +1,428 @@
+import { MINIGAMES } from "../config/constants.js";
+import { sfx } from "../audio/sfx.js";
+import { bgm, getMinigameMusicTheme } from "../audio/bgm.js";
+import { renderAvatarPortrait } from "../ui/avatar-portraits.js";
+import { createArenaEnvironment } from "../engine/arena-decor.js";
+import { createBombArena } from "./mg-bomb-arena.js";
+import { createFallingTiles } from "./mg-falling-tiles.js";
+import { createMeteorCoins } from "./mg-meteor-coins.js";
+import { createTugTiming } from "./mg-tug-timing.js";
+import { createBluffDoors } from "./mg-bluff-doors.js";
+import { createLaserSpin } from "./mg-laser-spin.js";
+import { createIceSumo } from "./mg-ice-sumo.js";
+import { createColorRush } from "./mg-color-rush.js";
+import { createCannonDodge } from "./mg-cannon-dodge.js";
+import { createHotBomb } from "./mg-hot-bomb.js";
+import { createCoinThieves } from "./mg-coin-thieves.js";
+import { createKingHill } from "./mg-king-hill.js";
+import { createMemoryMines } from "./mg-memory-mines.js";
+import { createRedGreen } from "./mg-red-green.js";
+import { createCrowdedBunker } from "./mg-crowded-bunker.js";
+import { createRocketFingers } from "./mg-rocket-fingers.js";
+import { createNeonTrails } from "./mg-neon-trails.js";
+import { createBounceDodgeball } from "./mg-bounce-dodgeball.js";
+import { createCrusherEscape } from "./mg-crusher-escape.js";
+import { createDarkHunt } from "./mg-dark-hunt.js";
+import { createCrownSteal } from "./mg-crown-steal.js";
+import { createMeteorRain } from "./mg-meteor-rain.js";
+import { createPaintChaos } from "./mg-paint-chaos.js";
+import { createChainFlail } from "./mg-chain-flail.js";
+import { createShootingGallery } from "./mg-shooting-gallery.js";
+import { createGoldenNotch } from "./mg-golden-notch.js";
+import { createGoldMaze } from "./mg-gold-maze.js";
+import { createTowerConquest } from "./mg-tower-conquest.js";
+import { createZombieSiege } from "./mg-zombie-siege.js";
+
+const FACTORIES = {
+  hot_bomb: createHotBomb,
+  ice_sumo: createIceSumo,
+  falling_tiles: createFallingTiles,
+  coin_thieves: createCoinThieves,
+  laser_spin: createLaserSpin,
+  king_hill: createKingHill,
+  memory_mines: createMemoryMines,
+  red_green_boom: createRedGreen,
+  crowded_bunker: createCrowdedBunker,
+  rocket_fingers: createRocketFingers,
+  neon_trails: createNeonTrails,
+  bounce_dodgeball: createBounceDodgeball,
+  crusher_escape: createCrusherEscape,
+  dark_hunt: createDarkHunt,
+  crown_steal: createCrownSteal,
+  meteor_rain: createMeteorRain,
+  paint_chaos: createPaintChaos,
+  chain_flail: createChainFlail,
+  shooting_gallery: createShootingGallery,
+  golden_notch: createGoldenNotch,
+  bomb_arena: createBombArena,
+  meteor_coins: createMeteorCoins,
+  tug_timing: createTugTiming,
+  bluff_doors: createBluffDoors,
+  color_rush: createColorRush,
+  cannon_dodge: createCannonDodge,
+  gold_maze: createGoldMaze,
+  tower_conquest: createTowerConquest,
+  zombie_siege: createZombieSiege,
+};
+
+export class MinigameManager {
+  constructor({ sceneManager, particles, input, transport, hudEl, onComplete, onLeaveMatch }) {
+    this.sm = sceneManager;
+    this.particles = particles;
+    this.input = input;
+    this.transport = transport;
+    this.hudEl = hudEl;
+    this.customOverlayEl = document.getElementById("mg-custom-overlay");
+    this.onComplete = onComplete;
+    this.onLeaveMatch = onLeaveMatch;
+    this.arenaDecor = null;
+    this._decorElapsed = 0;
+
+    this.active = null;
+    this.meta = null;
+    this.players = {};
+    this.phase = "idle"; // idle | intro | countdown | playing | done
+    this.timer = 0;
+    this.duration = 35;
+    this.lastSec = 0;
+    this.inputs = {};
+    this.promptHtml = "";
+    this._introKey = "";
+    this._myIntroReady = false;
+    this._readyMap = {};
+    this._countLeft = 3.0;
+    this._lastCountNum = 4;
+    this._myId = null;
+    this._isHost = false;
+  }
+
+  start(mgId, playersMap, { isHost, myId, round = 1, totalRounds = 5 }) {
+    this.stop();
+    const meta = MINIGAMES.find((m) => m.id === mgId) || MINIGAMES[0];
+    const factory = FACTORIES[meta.id] || createBombArena;
+
+    this.meta = meta;
+    this.players = playersMap;
+    this._isHost = Boolean(isHost);
+    this._myId = myId;
+    this.duration = meta.duration;
+    this.timer = meta.duration;
+    this.phase = "intro";
+    this._introKey = `${round}_${meta.id}`;
+    this._myIntroReady = false;
+    this._readyMap = {};
+    for (const p of Object.values(playersMap || {})) {
+      this._readyMap[p.id] = Boolean(p.isBot);
+    }
+    this._countLeft = 3.0;
+    this._lastCountNum = 4;
+    this.promptHtml = "";
+    this.inputs = {};
+    this._lastHudKey = "";
+
+    this.sm.clearMinigame();
+    this.particles.clear();
+    this.sm.showMinigame();
+
+    this.active = factory({
+      root: this.sm.minigameRoot,
+      players: playersMap,
+      isHost: this._isHost,
+      myId: this._myId,
+      sm: this.sm,
+      particles: this.particles,
+      setCooldown: (f) => this.input.setCooldown(f),
+      setAltCooldown: (f) => this.input.setAltCooldown(f),
+      setRocketSabotage: (v, x, y) => this.input.setRocketSabotage(v, x, y),
+      setRedGreenLabel: (c, t) => this.input.setRedGreenLabel(c, t),
+      setReflexState: (cls, txt) => this.input.setReflexState(cls, txt),
+      setPromptHtml: (html) => { this.promptHtml = html; },
+      customOverlayEl: this.customOverlayEl,
+      reportTap: (tid, x, y) => this.input.reportTap(tid, x, y),
+      triggerActionTap: () => this.input.triggerActionTap(),
+    });
+    this.arenaDecor = createArenaEnvironment(meta.id, this.sm.minigameRoot);
+    this._decorElapsed = 0;
+    bgm.setTheme(getMinigameMusicTheme(meta.id));
+    if (this.customOverlayEl) this.customOverlayEl.classList.add("hidden");
+
+    this.input.setMode("none");
+    this.hudEl.classList.remove("hidden");
+    this._renderHud(round, totalRounds, []);
+  }
+
+  toggleIntroReady() {
+    if (this.phase !== "intro") return;
+    sfx.playClick();
+    this._myIntroReady = !this._myIntroReady;
+    this._readyMap[this._myId] = this._myIntroReady;
+    const payload = {
+      ...this.input.getState(),
+      introReady: this._myIntroReady,
+      introKey: this._introKey,
+    };
+    this.transport.setMinigameInput(payload, true);
+    if (this._isHost) {
+      this.inputs[this._myId] = payload;
+    }
+    this._renderHud();
+  }
+
+  setInputs(inputMap) {
+    this.inputs = inputMap || {};
+  }
+
+  applySnapshot(snap) {
+    if (!this.active || !snap) return;
+    if (snap.readyMap) {
+      this._readyMap = snap.readyMap;
+    }
+    if (snap.phase && snap.phase !== this.phase && this.phase !== "done") {
+      this.phase = snap.phase;
+      this._lastHudKey = "";
+      if (this.phase === "countdown") {
+        this._countLeft = snap.countLeft ?? 3.0;
+        this._lastCountNum = Math.ceil(this._countLeft) + 1;
+      }
+      if (this.phase === "playing") {
+        if (this.customOverlayEl?.innerHTML.trim()) this.customOverlayEl.classList.remove("hidden");
+        this.input.setMode(this.meta.ctrlType, {
+          actionLabel: this.meta.actionLabel,
+          actionIcon: this.meta.actionIcon,
+        });
+      }
+    } else if (this.phase === "countdown" && snap.countLeft !== undefined) {
+      this._countLeft = snap.countLeft;
+    }
+    if (snap.timer !== undefined) this.timer = snap.timer;
+    this.active.applySnapshot?.(snap.data, this._myId);
+  }
+
+  stop() {
+    this.active?.dispose?.();
+    this.active = null;
+    this.arenaDecor = null;
+    this.phase = "idle";
+    this.input.setMode("none");
+    this.input.onReflexTap = null;
+    this.hudEl.classList.add("hidden");
+    this.hudEl.innerHTML = "";
+    if (this.customOverlayEl) {
+      this.customOverlayEl.classList.add("hidden");
+      this.customOverlayEl.innerHTML = "";
+    }
+    this.particles.clear();
+    this.sm.clearMinigame();
+  }
+
+  update(dt) {
+    if (!this.active || this.phase === "idle" || this.phase === "done") return;
+    this._decorElapsed += dt;
+    this.arenaDecor?.update(dt, this._decorElapsed);
+
+    if (this.phase === "intro") {
+      const myPayload = {
+        ...this.input.getState(),
+        introReady: this._myIntroReady,
+        introKey: this._introKey,
+      };
+      this.transport.setMinigameInput(myPayload);
+      if (this._isHost) {
+        this.inputs[this._myId] = myPayload;
+        const playerList = Object.values(this.players || {});
+        const nextReady = {};
+        for (const p of playerList) {
+          if (p.isBot) {
+            nextReady[p.id] = true;
+          } else if (p.id === this._myId) {
+            nextReady[p.id] = this._myIntroReady;
+          } else {
+            const inp = this.inputs[p.id];
+            nextReady[p.id] = Boolean(inp?.introReady && inp?.introKey === this._introKey);
+          }
+        }
+        this._readyMap = nextReady;
+        const allReady = playerList.length > 0 && playerList.every((p) => nextReady[p.id]);
+        if (allReady) {
+          this.phase = "countdown";
+          this._countLeft = 3.0;
+          this._lastCountNum = 4;
+          this._lastHudKey = "";
+          this.transport.setMinigameSnapshot({
+            phase: this.phase,
+            readyMap: this._readyMap,
+            countLeft: Number(this._countLeft.toFixed(1)),
+            timer: Number(this.timer.toFixed(1)),
+            data: {},
+          }, true);
+        } else {
+          this.transport.setMinigameSnapshot({
+            phase: this.phase,
+            readyMap: this._readyMap,
+            timer: Number(this.timer.toFixed(1)),
+            data: {},
+          });
+        }
+      }
+      this._renderHud();
+      return;
+    }
+
+    if (this.phase === "countdown") {
+      this._countLeft -= dt;
+      const num = Math.ceil(this._countLeft);
+      if (num < this._lastCountNum && num >= 1) {
+        this._lastCountNum = num;
+        sfx.playCountdown(false);
+      }
+      if (this._isHost) {
+        if (this._countLeft <= 0) {
+          this.phase = "playing";
+          this._lastHudKey = "";
+          sfx.playCountdown(true);
+          if (this.customOverlayEl?.innerHTML.trim()) this.customOverlayEl.classList.remove("hidden");
+          this.input.setMode(this.meta.ctrlType, {
+            actionLabel: this.meta.actionLabel,
+            actionIcon: this.meta.actionIcon,
+          });
+          this.transport.setMinigameSnapshot({
+            phase: this.phase,
+            countLeft: 0,
+            timer: Number(this.timer.toFixed(1)),
+            data: this.active.getSnapshot?.() || {},
+          }, true);
+        } else {
+          this.transport.setMinigameSnapshot({
+            phase: this.phase,
+            countLeft: Number(this._countLeft.toFixed(1)),
+            timer: Number(this.timer.toFixed(1)),
+            data: {},
+          });
+        }
+      } else if (this._countLeft < 0) {
+        this._countLeft = 0;
+      }
+      this._renderHud();
+      return;
+    }
+
+    // Playing phase: odešli lokální vstup
+    const myInp = this.input.getState();
+    this.transport.setMinigameInput(myInp);
+    if (this._isHost) {
+      this.inputs[this._myId] = myInp;
+    }
+
+    const res = this.active.update(dt, this.inputs, this._myId);
+    if (this._isHost) {
+      this.timer = Math.max(0, this.timer - dt);
+      this.transport.setMinigameSnapshot({
+        phase: this.phase,
+        timer: Number(this.timer.toFixed(1)),
+        data: this.active.getSnapshot?.() || {},
+      });
+
+      if (res?.finished || this.timer <= 0) {
+        this.phase = "done";
+        this.input.setMode("none");
+        const ranking = this.active.getResults();
+        this.onComplete?.(ranking);
+        return;
+      }
+    }
+
+    this._renderHud(null, null, res?.scores || []);
+  }
+
+  _renderHud(_round, _totalRounds, scores = []) {
+    if (!this.meta) return;
+    if (this.phase === "intro") {
+      const playerList = Object.values(this.players || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+      const readyCount = playerList.filter((p) => this._readyMap[p.id]).length;
+      const readySig = playerList.map((p) => `${p.id}:${this._readyMap[p.id] ? 1 : 0}`).join(",");
+      const introHudKey = `intro|${this.meta.id}|${this._myIntroReady}|${readySig}`;
+      if (introHudKey === this._lastHudKey) return;
+      this._lastHudKey = introHudKey;
+
+      const durLabel = this.duration >= 60
+        ? `${Math.floor(this.duration / 60)}:${String(this.duration % 60).padStart(2, "0")}`
+        : `${this.duration} s`;
+      const chipsHtml = playerList
+        .map((p) => {
+          const ok = Boolean(this._readyMap[p.id]);
+          return `
+            <div class="mg-ready-chip ${ok ? "is-ready" : "is-wait"}">
+              ${renderAvatarPortrait(p.avatar, 24)}
+              <span class="mg-ready-name">${p.name}</span>
+              <span class="mg-ready-mark">${ok ? "✅" : "⏳"}</span>
+            </div>`;
+        })
+        .join("");
+
+      this.hudEl.innerHTML = `
+        <div class="mg-intro-overlay">
+          <div class="mg-intro-card">
+            <div class="mg-intro-icon">${this.meta.icon}</div>
+            <div class="mg-intro-title">${this.meta.name}</div>
+            <div class="mg-intro-dur">⏱️ ${durLabel}</div>
+            <p class="mg-intro-desc">${this.meta.desc}</p>
+            <div class="mg-intro-ctrl">${this.meta.ctrlHint}</div>
+            <div class="mg-ready-header">Připraveno: <b>${readyCount} / ${playerList.length}</b></div>
+            <div class="mg-ready-list">${chipsHtml}</div>
+            <button id="mg-ready-btn" class="btn ${this._myIntroReady ? "btn-ghost" : "btn-success"} btn-block" type="button">
+              ${this._myIntroReady ? "⏳ ČEKÁM NA OSTATNÍ... (Zrušit)" : "✅ JSEM READY!"}
+            </button>
+            <button id="mg-intro-exit" class="btn btn-ghost btn-sm btn-block" style="margin-top:8px;" type="button">🏠 Do menu</button>
+          </div>
+        </div>
+      `;
+      this.hudEl.querySelector("#mg-ready-btn")?.addEventListener("click", () => this.toggleIntroReady());
+      this.hudEl.querySelector("#mg-intro-exit")?.addEventListener("click", () => {
+        sfx.playClick();
+        this.onLeaveMatch?.();
+      });
+      return;
+    }
+
+    const countText = this.phase === "countdown" ? Math.max(1, Math.ceil(this._countLeft)) : "";
+    const timerSec = Math.ceil(Math.max(0, this.timer));
+    const timerLabel = timerSec >= 60 ? `${Math.floor(timerSec / 60)}:${String(timerSec % 60).padStart(2, "0")}` : `${timerSec}s`;
+    const urgent = timerSec <= 7 && this.phase === "playing";
+    const scoreChips = scores
+      .map((s) => {
+        const p = this.players[s.id];
+        if (!p) return "";
+        return `<span class="mg-score-chip ${s.alive === false ? "dead" : ""}">${p.name}: ${s.score}</span>`;
+      })
+      .join("");
+
+    const key = `${this.phase}|${countText}|${timerSec}|${urgent}|${bgm.isMuted()}|${scoreChips}|${this.promptHtml}`;
+    if (key === this._lastHudKey) return;
+    this._lastHudKey = key;
+
+    this.hudEl.innerHTML = `
+      <div class="mg-top">
+        <div class="mg-bar">
+          <div class="hud-pill">${this.meta.icon} ${this.meta.name}</div>
+          <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
+            <div class="mg-timer ${urgent ? "urgent" : ""}">${timerLabel}</div>
+            <button id="btn-mg-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
+            <button id="btn-mg-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
+          </div>
+        </div>
+        ${this.promptHtml || ""}
+        ${scoreChips ? `<div class="mg-scores">${scoreChips}</div>` : ""}
+      </div>
+      ${countText ? `<div style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:92px;font-weight:900;color:#fde047;text-shadow:0 6px 0 #78350f,0 12px 32px rgba(0,0,0,.6);">${countText}</div>` : "<div></div>"}
+    `;
+    this.hudEl.querySelector("#btn-mg-music")?.addEventListener("click", () => {
+      bgm.toggleMute();
+      this._lastHudKey = "";
+      this._renderHud(null, null, scores);
+    });
+    this.hudEl.querySelector("#btn-mg-exit")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onLeaveMatch?.();
+    });
+  }
+}

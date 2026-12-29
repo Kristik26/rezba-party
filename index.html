@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ff6b35" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Řežba Party — 3D Párty Hra</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles/main.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- 3D WebGL Viewport -->
+    <div id="canvas-wrap" aria-hidden="true">
+      <canvas id="game-canvas"></canvas>
+    </div>
+
+    <!-- Projected 3D labels, HP bars & floating damage/key popups -->
+    <div id="world-overlay" aria-hidden="true"></div>
+
+    <!-- Virtual mobile controls (shown during action minigames) -->
+    <div id="touch-controls" class="hidden">
+      <div id="joystick-zone" class="joystick-zone">
+        <div id="joystick-hint" class="joystick-hint">✛</div>
+        <div id="joystick-base" class="joystick-base hidden">
+          <div id="joystick-thumb" class="joystick-thumb"></div>
+        </div>
+      </div>
+      <div id="action-zone" class="action-zone">
+        <button id="action-btn" class="action-btn" type="button">
+          <span id="action-btn-icon">💥</span>
+          <span id="action-btn-label">ŠŤOUCH</span>
+          <svg class="cooldown-ring" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="45"></circle>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Big center button for reflex minigame -->
+    <div id="reflex-control" class="hidden">
+      <button id="reflex-btn" class="reflex-btn waiting" type="button">
+        <span id="reflex-btn-text">PŘIPRAV SE...</span>
+      </button>
+    </div>
+
+    <!-- Red Light Green Light controls (Hold to Run + Pebble throw) -->
+    <div id="red-green-control" class="hidden">
+      <button id="rg-run-btn" class="rg-run-btn" type="button">
+        <span id="rg-run-text">DRŽ = BĚŽ!</span>
+      </button>
+      <button id="rg-pebble-btn" class="rg-pebble-btn" type="button">
+        <span>🪨</span>
+        <span class="rg-sub">KAMÍNEK</span>
+        <svg class="cooldown-ring" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="45"></circle>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Rocket Fingers controls (Rapid Tap + Sabotage popup) -->
+    <div id="rocket-control" class="hidden">
+      <button id="rocket-sabotage-btn" class="rocket-sabotage-btn hidden" type="button">
+        ⚡ SABOTÁŽ! (-20%)
+      </button>
+      <button id="rocket-tap-btn" class="rocket-tap-btn" type="button">
+        🚀 PUMPUJ!
+      </button>
+    </div>
+
+    <!-- Custom interactive overlay for minigames (Shooting Gallery, Golden Notch, Dark Hunt blind flash) -->
+    <div id="mg-custom-overlay" class="hidden"></div>
+
+    <!-- Board HUD -->
+    <div id="board-hud" class="hidden"></div>
+
+    <!-- Minigame HUD -->
+    <div id="minigame-hud" class="hidden"></div>
+
+    <!-- Lobby & Waiting Room -->
+    <div id="lobby-layer"></div>
+
+    <!-- Results / Podium / Final Awards -->
+    <div id="results-layer" class="hidden"></div>
+
+    <!-- Center Event Banners & Toasts -->
+    <div id="banner-layer" aria-live="polite"></div>
+    <div id="toast-layer" aria-live="polite"></div>
+
+    <!-- Modals (Firebase Setup, Target Picker, Item Picker, Chest Prompt) -->
+    <div id="modal-layer" class="hidden"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

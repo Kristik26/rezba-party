@@ -1,0 +1,2205 @@
+import * as THREE from "three";
+import { BOARD_TILES, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
+import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
+import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
+import { getAvatar } from "../config/constants.js";
+import { sfx } from "../audio/sfx.js";
+
+function isClearOfTiles(x, z, minClear = 2.9) {
+  for (const t of BOARD_TILES) {
+    if (Math.hypot(t.x - x, t.z - z) < minClear) return false;
+  }
+  return true;
+}
+
+function createDroppedKeyCluster(colorNum = 0xfacc15, amount = 5) {
+  const g = new THREE.Group();
+  const keyMat = new THREE.MeshStandardMaterial({
+    color: colorNum,
+    emissive: colorNum,
+    emissiveIntensity: 0.45,
+    metalness: 0.65,
+    roughness: 0.22,
+  });
+  const count = Math.min(4, Math.max(2, Math.ceil(amount / 2)));
+  const keysGroup = new THREE.Group();
+  for (let i = 0; i < count; i++) {
+    const k = new THREE.Group();
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.055, 6, 12), keyMat);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.44, 6), keyMat);
+    shaft.rotation.z = Math.PI / 2;
+    shaft.position.x = 0.28;
+    const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.06), keyMat);
+    t1.position.set(0.38, -0.08, 0);
+    const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.11, 0.06), keyMat);
+    t2.position.set(0.48, -0.065, 0);
+    k.add(bow, shaft, t1, t2);
+    const a = (i / count) * Math.PI * 2;
+    k.position.set(Math.cos(a) * 0.48, 0.55 + (i % 2) * 0.15, Math.sin(a) * 0.48);
+    k.rotation.y = a + 0.5;
+    k.rotation.z = 0.35;
+    keysGroup.add(k);
+  }
+  const glowRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.15, 8),
+    new THREE.MeshBasicMaterial({ color: colorNum, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+  );
+  glowRing.rotation.x = -Math.PI / 2;
+  glowRing.position.y = 0.09;
+  g.add(glowRing, keysGroup);
+  g.userData = { keysGroup, glowRing, amount, colorNum };
+  return g;
+}
+
+function createReaperMesh(ownerHex = 0xa855f7) {
+  const g = new THREE.Group();
+  const cloakMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+  const hoodMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: ownerHex, transparent: true, opacity: 0.85 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.75, 8), cloakMat);
+  body.position.y = 1.1;
+  body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), hoodMat);
+  head.position.y = 2.0;
+  // Kosa
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+  shaft.position.set(0.55, 1.45, 0.15);
+  shaft.rotation.z = -0.2;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.18, 0.05), bladeMat);
+  blade.position.set(0.25, 2.4, 0.15);
+  blade.rotation.z = 0.28;
+  // Základový prstenec podle vlastníka
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.09, 6, 8), glowMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.12;
+  g.add(body, head, shaft, blade, ring);
+  g.userData = { ring, ownerHex };
+  return g;
+}
+
+function createPalmTree(scale = 1) {
+  const g = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.92 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65 });
+  const cocoMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
+
+  let y = 0;
+  let lean = 0;
+  for (let i = 0; i < 4; i++) {
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.2 - i * 0.025, 0.27 - i * 0.025, 1.05, 7), trunkMat);
+    seg.position.set(lean, y + 0.48, 0);
+    seg.rotation.z = -0.11;
+    seg.castShadow = true;
+    g.add(seg);
+    y += 0.92;
+    lean += 0.1;
+  }
+  const crown = new THREE.Group();
+  crown.position.set(lean, y + 0.12, 0);
+  g.add(crown);
+
+  for (let i = 0; i < 7; i++) {
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.5, 4), leafMat);
+    leaf.rotation.x = Math.PI * 0.42;
+    const pivot = new THREE.Group();
+    pivot.rotation.y = (i / 7) * Math.PI * 2;
+    leaf.position.set(0, 0.08, 1.08);
+    leaf.scale.set(1, 1, 0.3);
+    leaf.castShadow = true;
+    pivot.add(leaf);
+    crown.add(pivot);
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const coco = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 7), cocoMat);
+    coco.position.set(Math.cos(a) * 0.24, -0.18, Math.sin(a) * 0.24);
+    crown.add(coco);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function createPirateShip() {
+  const ship = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.78 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b1f0e, roughness: 0.85 });
+  const sailMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8, side: THREE.DoubleSide });
+  const flagMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.8, 8.2), woodMat);
+  hull.position.y = 0.7;
+  hull.castShadow = true;
+  ship.add(hull);
+
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.0, 4), darkMat);
+  bow.rotation.x = -Math.PI / 2;
+  bow.rotation.z = Math.PI / 4;
+  bow.position.set(0, 0.85, 5.4);
+  ship.add(bow);
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.25, 7.6), darkMat);
+  deck.position.y = 1.68;
+  ship.add(deck);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.5, 2.2), woodMat);
+  cabin.position.set(0, 2.4, -2.6);
+  cabin.castShadow = true;
+  ship.add(cabin);
+
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 6.8, 8), darkMat);
+  mast.position.set(0, 4.9, 0.8);
+  mast.castShadow = true;
+  ship.add(mast);
+
+  const sail = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.4, 4, 2), sailMat);
+  sail.position.set(0, 5.1, 1.35);
+  ship.add(sail);
+
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.9), flagMat);
+  flag.position.set(0.85, 8.05, 0.8);
+  ship.add(flag);
+
+  return ship;
+}
+
+function createMayanPyramid() {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xa3b18a, roughness: 0.88 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.25, emissive: 0xb45309, emissiveIntensity: 0.25 });
+  const tiers = [
+    { w: 6.4, h: 1.3 },
+    { w: 4.8, h: 1.2 },
+    { w: 3.3, h: 1.1 },
+    { w: 2.0, h: 1.2 },
+  ];
+  let y = 0;
+  for (const t of tiers) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(t.w, t.h, t.w), stoneMat);
+    b.position.y = y + t.h / 2;
+    b.castShadow = true;
+    b.receiveShadow = true;
+    g.add(b);
+    y += t.h;
+  }
+  const idol = new THREE.Mesh(new THREE.OctahedronGeometry(0.75), goldMat);
+  idol.position.y = y + 0.95;
+  g.add(idol);
+  g.userData = { idol };
+  return g;
+}
+
+function createFortressTower() {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+  const runeMat = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 6.2, 8), stoneMat);
+  body.position.y = 3.1;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.2, 1.1, 8), stoneMat);
+  top.position.y = 6.5;
+  top.castShadow = true;
+  g.add(top);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.9, 0.75), stoneMat);
+    m.position.set(Math.cos(a) * 2.2, 7.35, Math.sin(a) * 2.2);
+    g.add(m);
+  }
+  const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6), darkMat);
+  flagPole.position.y = 8.4;
+  g.add(flagPole);
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.0), new THREE.MeshBasicMaterial({ color: 0xbe123c, side: THREE.DoubleSide }));
+  banner.position.set(0.9, 9.4, 0);
+  g.add(banner);
+
+  // Krystaly u paty věže
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const cr = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.8 + (i % 2) * 0.6, 5), runeMat);
+    cr.position.set(Math.cos(a) * 2.8, 0.85, Math.sin(a) * 2.8);
+    cr.rotation.z = Math.cos(a) * 0.25;
+    g.add(cr);
+  }
+  return g;
+}
+
+function createTikiTorch() {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.13, 1.9, 6),
+    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+  );
+  pole.position.y = 0.95;
+  const bowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.14, 0.35, 7),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 })
+  );
+  bowl.position.y = 1.95;
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.22, 0.58, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfb923c })
+  );
+  flame.position.y = 2.38;
+  g.add(pole, bowl, flame);
+  g.userData = { flame };
+  return g;
+}
+
+function createGraveyardProp() {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9, flatShading: true });
+  const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, flatShading: true });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.72, roughness: 0.35 });
+  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.88 });
+  const greenGlowMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.88 });
+
+  // Kamenná terasa / podstava hřbitova — podpírá náhrobky i samostatné políčko 52 před nimi!
+  const terrace = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.7, 4.2, 1.35, 14),
+    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.92 })
+  );
+  terrace.position.set(0, -0.68, 0.95);
+  terrace.receiveShadow = true;
+  terrace.castShadow = true;
+  g.add(terrace);
+
+  // Zelená strašidelná záře / mlha na zemi
+  const mist = new THREE.Mesh(
+    new THREE.CircleGeometry(2.6, 18),
+    new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.24, side: THREE.DoubleSide })
+  );
+  mist.rotation.x = -Math.PI / 2;
+  mist.position.y = 0.04;
+  g.add(mist);
+
+  // 3 nakloněné kamenné náhrobky
+  const tombSpecs = [
+    { x: -1.1, z: -0.35, h: 1.45, rz: 0.14, ry: 0.22 },
+    { x: 1.05, z: -0.25, h: 1.25, rz: -0.16, ry: -0.28 },
+    { x: -1.45, z: 0.45, h: 1.05, rz: 0.12, ry: 0.35 },
+  ];
+  for (const s of tombSpecs) {
+    const t = new THREE.Group();
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.85, s.h, 0.26), stoneMat);
+    slab.position.y = s.h * 0.5;
+    slab.castShadow = true;
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.425, 0.425, 0.26, 10), stoneMat);
+    arch.rotation.x = Math.PI / 2;
+    arch.position.y = s.h;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 0.42), darkStoneMat);
+    base.position.y = 0.11;
+    t.add(base, slab, arch);
+    t.position.set(s.x, 0, s.z);
+    t.rotation.set(0, s.ry, s.rz);
+    g.add(t);
+  }
+
+  // Centrální vysoký kamenný kříž
+  const cross = new THREE.Group();
+  const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.7, 0.3), stoneMat);
+  vBar.position.y = 1.35;
+  vBar.castShadow = true;
+  const hBar = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.36, 0.3), stoneMat);
+  hBar.position.y = 1.95;
+  hBar.castShadow = true;
+  const cBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.32, 0.9), darkStoneMat);
+  cBase.position.y = 0.16;
+  cross.add(cBase, vBar, hBar);
+  cross.position.set(0, 0, -0.55);
+  g.add(cross);
+
+  // Kovaný železný plůtek (sloupky + příčky)
+  for (const fx of [-1.75, -0.65, 0.65, 1.75]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 1.25, 6), ironMat);
+    post.position.set(fx, 0.62, -1.45);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 4), ironMat);
+    tip.position.set(fx, 1.32, -1.45);
+    g.add(post, tip);
+  }
+  const railTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 0.08), ironMat);
+  railTop.position.set(0, 1.0, -1.45);
+  const railBot = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 0.08), ironMat);
+  railBot.position.set(0, 0.42, -1.45);
+  g.add(railTop, railBot);
+
+  // Zelená hřbitovní lucerna na dřevěném sloupku
+  const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.55, 6), woodMat);
+  lampPost.position.set(1.65, 1.27, 0.72);
+  lampPost.castShadow = true;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.1, 0.1), woodMat);
+  arm.position.set(1.32, 2.45, 0.72);
+  const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), greenGlowMat);
+  lantern.position.set(1.0, 2.1, 0.72);
+  const lampLight = new THREE.PointLight(0x4ade80, 2.4, 9);
+  lampLight.position.set(1.0, 2.2, 0.72);
+  g.add(lampPost, arm, lantern, lampLight);
+
+  g.userData = { lantern, mist, lampLight };
+  return g;
+}
+
+function createWreckingBallPivot() {
+  const pivot = new THREE.Group();
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.28 });
+  const chainMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.22 });
+  const spikeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 });
+
+  // Horní kotva řetězu
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.45, 8), ironMat);
+  pivot.add(cap);
+
+  // Řetěz (9 článků dolů)
+  for (let i = 0; i < 9; i++) {
+    const link = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.065, 6, 10), chainMat);
+    link.position.y = -0.8 - i * 1.1;
+    link.rotation.y = (i % 2) * (Math.PI / 2);
+    pivot.add(link);
+  }
+
+  // Obří ocelová koule s ostny
+  const ballGroup = new THREE.Group();
+  ballGroup.position.y = -11.2;
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(1.05, 16, 14), ironMat);
+  sphere.castShadow = true;
+  ballGroup.add(sphere);
+
+  const spikeDirs = [
+    [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+    [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0],
+  ];
+  const spikeGeo = new THREE.ConeGeometry(0.2, 0.58, 6);
+  for (const [dx, dy, dz] of spikeDirs) {
+    const sp = new THREE.Mesh(spikeGeo, spikeMat);
+    const v = new THREE.Vector3(dx, dy, dz).normalize();
+    sp.position.copy(v).multiplyScalar(1.08);
+    sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v);
+    ballGroup.add(sp);
+  }
+  pivot.add(ballGroup);
+  return pivot;
+}
+
+function createBoxingGloveMesh() {
+  const g = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.28, metalness: 0.1 });
+  const cuffMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+  const fist = new THREE.Mesh(new THREE.SphereGeometry(0.65, 12, 10), redMat);
+  fist.scale.set(1.0, 0.9, 1.15);
+  const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), redMat);
+  thumb.position.set(0.48, -0.1, 0.18);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.42, 10), cuffMat);
+  cuff.rotation.x = Math.PI / 2;
+  cuff.position.z = -0.68;
+  g.add(fist, thumb, cuff);
+  return g;
+}
+
+function createRocketMesh() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.26, 1.1, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.25 })
+  );
+  body.rotation.x = Math.PI / 2;
+  const nose = new THREE.Mesh(
+    new THREE.ConeGeometry(0.28, 0.58, 10),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.32 })
+  );
+  nose.rotation.x = Math.PI / 2;
+  nose.position.z = 0.82;
+  const finMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.34), finMat);
+    const a = (i / 4) * Math.PI * 2;
+    fin.position.set(Math.cos(a) * 0.32, Math.sin(a) * 0.32, -0.35);
+    fin.rotation.z = a + Math.PI / 2;
+    g.add(fin);
+  }
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24, 0.72, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+  );
+  flame.rotation.x = -Math.PI / 2;
+  flame.position.z = -0.88;
+  g.add(body, nose, flame);
+  return g;
+}
+
+function createBeehiveMesh() {
+  const g = new THREE.Group();
+  const yMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 });
+  const bMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+  const tiers = [
+    { r: 0.42, y: -0.35, m: yMat },
+    { r: 0.56, y: -0.1, m: bMat },
+    { r: 0.62, y: 0.15, m: yMat },
+    { r: 0.5, y: 0.38, m: bMat },
+    { r: 0.34, y: 0.58, m: yMat },
+  ];
+  for (const t of tiers) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(t.r, 0.16, 6, 12), t.m);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = t.y;
+    g.add(ring);
+  }
+  return g;
+}
+
+function createCactusBombMesh() {
+  const g = new THREE.Group();
+  const cMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65 });
+  const spMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const trunk = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.9, 6, 10), cMat);
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.55, 6, 8), cMat);
+  armL.position.set(-0.55, 0.25, 0);
+  armL.rotation.z = 0.6;
+  const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.55, 6, 8), cMat);
+  armR.position.set(0.55, 0.15, 0);
+  armR.rotation.z = -0.6;
+  g.add(trunk, armL, armR);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 4), spMat);
+    sp.position.set(Math.cos(a) * 0.52, (i % 3 - 1) * 0.32, Math.sin(a) * 0.52);
+    sp.rotation.z = -Math.cos(a) * 1.2;
+    g.add(sp);
+  }
+  return g;
+}
+
+function createMagnetMesh() {
+  const g = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35, metalness: 0.25 });
+  const tipMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.19, 8, 16, Math.PI), redMat);
+  const tipL = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.38, 10), tipMat);
+  tipL.position.set(-0.58, -0.18, 0);
+  const tipR = tipL.clone();
+  tipR.position.x = 0.58;
+  g.add(arch, tipL, tipR);
+  return g;
+}
+
+function createEggplantMesh() {
+  const g = new THREE.Group();
+  const purpMat = new THREE.MeshStandardMaterial({ color: 0x7e22ce, roughness: 0.25, metalness: 0.15, emissive: 0x581c87, emissiveIntensity: 0.25 });
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.65 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.65, 8, 12), purpMat);
+  body.scale.set(1, 1.15, 0.9);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.35, 6), stemMat);
+  cap.position.y = 0.68;
+  cap.rotation.x = Math.PI;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.35, 6), stemMat);
+  stem.position.y = 0.9;
+  g.add(body, cap, stem);
+  return g;
+}
+
+function disposeFxObject(obj) {
+  obj.traverse((child) => {
+    child.geometry?.dispose?.();
+    if (Array.isArray(child.material)) {
+      child.material.forEach((m) => m?.dispose?.());
+    } else {
+      child.material?.dispose?.();
+    }
+  });
+}
+
+function createCannonProp() {
+  const g = new THREE.Group();
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.45, 1.45, 10),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.32 })
+  );
+  barrel.rotation.x = Math.PI * 0.32;
+  barrel.position.set(0, 0.75, 0.2);
+  barrel.castShadow = true;
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 0.48, 0.95),
+    new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.85 })
+  );
+  base.position.y = 0.24;
+  g.add(base, barrel);
+  return g;
+}
+
+function createChestMesh() {
+  const g = new THREE.Group();
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.72, roughness: 0.2, emissive: 0xd97706, emissiveIntensity: 0.32 });
+  const woodMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.72 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.24, side: THREE.DoubleSide });
+
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 1.0), woodMat);
+  box.position.y = 0.45;
+  box.castShadow = true;
+  g.add(box);
+
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.54, 12, 1, false, 0, Math.PI), woodMat);
+  lid.rotation.z = Math.PI / 2;
+  lid.position.y = 0.88;
+  lid.castShadow = true;
+  g.add(lid);
+
+  const band1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.0, 1.08), goldMat);
+  band1.position.set(-0.44, 0.48, 0);
+  const band2 = band1.clone();
+  band2.position.x = 0.44;
+  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.32, 0.16), goldMat);
+  lock.position.set(0, 0.75, 0.54);
+  g.add(band1, band2, lock);
+
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.13, 0.54, 12), goldMat);
+  cup.position.y = 2.08;
+  g.add(cup);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.14, 12), goldMat);
+  base.position.y = 1.76;
+  g.add(base);
+
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 1.18, 22, 14, 1, true), glowMat);
+  beam.position.y = 11;
+  g.add(beam);
+
+  g.userData = { cup, beam };
+  return g;
+}
+
+function createDieMesh() {
+  const geo = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+  const mats = [];
+  const faces = ["1", "6", "2", "5", "3", "4"];
+  for (const num of faces) {
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fef9c3";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = "#b45309";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 118, 118);
+    ctx.fillStyle = num === "6" || num === "1" ? "#dc2626" : "#0f172a";
+    ctx.font = "900 72px Trebuchet MS, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(num, 64, 68);
+    const tex = new THREE.CanvasTexture(c);
+    mats.push(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 }));
+  }
+  const mesh = new THREE.Mesh(geo, mats);
+  mesh.castShadow = true;
+  mesh.visible = false;
+  return mesh;
+}
+
+export class BoardScene {
+  constructor(sceneManager, particles, overlayEl) {
+    this.sm = sceneManager;
+    this.root = sceneManager.boardRoot;
+    this.particles = particles;
+    this.overlayEl = overlayEl;
+
+    this.pawns = new Map();
+    this.mineMeshes = new Map();
+    this.bananaMeshes = new Map();
+    this.reaperMeshes = new Map();
+    this.droppedKeyMeshes = new Map();
+    this.tileMeshes = new Map();
+    this.trailDots = [];
+    this.trailPathPoints = [];
+    this.torches = [];
+    this.ocean = null;
+    this.foamRing = null;
+    this.lavaTex = null;
+    this.waterTex = null;
+    this.lavaPool = null;
+    this.clouds = null;
+    this.ship = null;
+    this.pyramid = null;
+    this.gulls = [];
+    this.smokeTimer = 0;
+
+    this.chest = null;
+    this.mimicChest = null;
+    this.chestBadge = null;
+    this.graveyardProp = null;
+    this.graveyardBadge = null;
+    this.dieMesh = null;
+    this.dieSpinning = false;
+    this.dieTargetPlayerId = null;
+    this.dieTimer = 0;
+
+    this.overviewMode = false;
+    this.activePlayerId = null;
+    this.currentChestTile = 8;
+    this.currentMimicTile = null;
+    this.fxCameraFocus = null;
+    this.lastGraveyardFx = new Map();
+    this.fxQueue = [];
+    this.popups = [];
+
+    this._buildEnvironment();
+  }
+
+  _buildEnvironment() {
+    // Tropická obloha + mraky
+    this.root.add(createSkyDome("tropical"));
+    this.clouds = createCloudCluster(14, 48, 17, 27);
+    this.root.add(this.clouds);
+
+    // Kroužící racci
+    const gullMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      const wingGeo = new THREE.PlaneGeometry(1.1, 0.32);
+      const wL = new THREE.Mesh(wingGeo, gullMat);
+      wL.rotation.x = -Math.PI / 2;
+      wL.position.x = -0.5;
+      const wR = wL.clone();
+      wR.position.x = 0.5;
+      g.add(wL, wR);
+      g.userData = { a: (i / 6) * Math.PI * 2, r: 16 + (i % 3) * 6, y: 12 + (i % 2) * 3, wL, wR };
+      this.root.add(g);
+      this.gulls.push(g);
+    }
+
+    // Texturovaný oceán
+    this.waterTex = getTexture("water");
+    const oceanGeo = new THREE.PlaneGeometry(240, 240, 24, 24);
+    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanMat = new THREE.MeshStandardMaterial({
+      map: this.waterTex,
+      roughness: 0.25,
+      metalness: 0.22,
+    });
+    this.ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    this.ocean.position.y = -1.35;
+    this.ocean.receiveShadow = true;
+    this.root.add(this.ocean);
+
+    // Bílá mořská pěna kolem břehů
+    this.foamRing = new THREE.Mesh(
+      new THREE.RingGeometry(26.5, 29.2, 42),
+      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.52, side: THREE.DoubleSide })
+    );
+    this.foamRing.rotation.x = -Math.PI / 2;
+    this.foamRing.position.y = -1.18;
+    this.root.add(this.foamRing);
+
+    // Vzdálené ostrůvky a mořské útesy na horizontu oceánu (R = 46..58)
+    const farSandMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
+    const farRockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.92, flatShading: true });
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.35;
+      const r = 47 + (i % 3) * 5.5;
+      const ox = Math.cos(a) * r;
+      const oz = Math.sin(a) * r;
+      if (i % 2 === 0) {
+        const isl = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.8, 1.5, 10), farSandMat);
+        isl.position.set(ox, -1.15, oz);
+        const palm = createPalmTree(1.25);
+        palm.position.set(ox, -0.45, oz);
+        palm.rotation.y = i * 1.3;
+        this.root.add(isl, palm);
+      } else {
+        const crag = new THREE.Mesh(new THREE.ConeGeometry(2.8, 5.2 + (i % 3) * 1.8, 6), farRockMat);
+        crag.position.set(ox, 0.8, oz);
+        this.root.add(crag);
+      }
+    }
+
+    // Spodní písečný základ ostrova
+    const sand = new THREE.Mesh(
+      new THREE.CylinderGeometry(26.2, 29.0, 2.2, 32),
+      new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 })
+    );
+    sand.position.y = -0.95;
+    sand.receiveShadow = true;
+    this.root.add(sand);
+
+    // Hlavní zelená travnatá plošina (horní plocha y = 0.12 — striktně pod všemi políčky!)
+    const grass = new THREE.Mesh(
+      new THREE.CylinderGeometry(24.6, 26.2, 0.65, 32),
+      new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.86 })
+    );
+    grass.position.y = -0.21;
+    grass.receiveShadow = true;
+    this.root.add(grass);
+
+    // Skalnatý severní & západní biom (max y <= 0.30, hluboko pod políčky y >= 0.50!)
+    const volcanoRidge = new THREE.Mesh(
+      new THREE.CylinderGeometry(11.0, 12.6, 0.42, 16),
+      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8c7f73, roughness: 0.9 })
+    );
+    volcanoRidge.position.set(0, 0.08, -12.0);
+    volcanoRidge.receiveShadow = true;
+    this.root.add(volcanoRidge);
+
+    const fortressBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(9.2, 10.6, 0.38, 14),
+      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 })
+    );
+    fortressBase.position.set(-14.2, 0.08, 0);
+    fortressBase.receiveShadow = true;
+    this.root.add(fortressBase);
+
+    // Centrální sopečný kráter s animovanou lávou
+    this.lavaTex = getTexture("lava");
+    const volcano = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.8, 7.6, 6.8, 12),
+      new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x6b5e54, roughness: 0.9, flatShading: true })
+    );
+    volcano.position.y = 3.1;
+    volcano.castShadow = true;
+    volcano.receiveShadow = true;
+    this.root.add(volcano);
+
+    this.lavaPool = new THREE.Mesh(
+      new THREE.CircleGeometry(3.45, 20),
+      new THREE.MeshBasicMaterial({ map: this.lavaTex })
+    );
+    this.lavaPool.rotation.x = -Math.PI / 2;
+    this.lavaPool.position.y = 6.56;
+    this.root.add(this.lavaPool);
+
+    const craterLight = new THREE.PointLight(0xff6b22, 3.2, 24);
+    craterLight.position.set(0, 7.8, 0);
+    this.root.add(craterLight);
+
+    // Lávový příkop kolem sopky (y = 0.19 — pod políčky)
+    const moat = new THREE.Mesh(
+      new THREE.RingGeometry(6.8, 9.2, 24),
+      new THREE.MeshBasicMaterial({ map: this.lavaTex, side: THREE.DoubleSide })
+    );
+    moat.rotation.x = -Math.PI / 2;
+    moat.position.y = 0.19;
+    this.root.add(moat);
+
+    // ===== VÝRAZNÉ LANDMARKY BIOMŮ =====
+    const dock = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.55, 8.2),
+      new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.85 })
+    );
+    dock.position.set(-4.5, -0.35, 28.0);
+    dock.receiveShadow = true;
+    this.root.add(dock);
+
+    this.ship = createPirateShip();
+    this.ship.position.set(9.5, -1.1, 33.5);
+    this.ship.rotation.y = 0.48;
+    this.root.add(this.ship);
+
+    // Východ: Mayská pyramida + smaragdová laguna (mimo políčka!)
+    this.pyramid = createMayanPyramid();
+    this.pyramid.position.set(14.5, 0.1, -6.5);
+    this.root.add(this.pyramid);
+
+    const lagoon = new THREE.Mesh(
+      new THREE.CircleGeometry(3.4, 22),
+      new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.3 })
+    );
+    lagoon.rotation.x = -Math.PI / 2;
+    lagoon.position.set(11.8, 0.18, 6.2);
+    this.root.add(lagoon);
+
+    // Západ: Pevnost kostlivců (hradní věž s krystaly)
+    const tower = createFortressTower();
+    tower.position.set(-14.2, 0.12, 1.2);
+    this.root.add(tower);
+
+    // 3D Hřbitov za samostatným políčkem GRAVEYARD_TILE_ID (52) — místo, kam odchází zemřelí hráči!
+    const gt = getTile(GRAVEYARD_TILE_ID);
+    const gLen = Math.hypot(gt.x, gt.z) || 1;
+    const gx = gt.x + (gt.x / gLen) * 2.55;
+    const gz = gt.z + (gt.z / gLen) * 2.55;
+    this.graveyardProp = createGraveyardProp();
+    this.graveyardProp.position.set(gx, 0.16, gz);
+    this.graveyardProp.lookAt(gt.x, 0.16, gt.z);
+    this.root.add(this.graveyardProp);
+
+    // Palmy, kameny a keře — s přísnou kontrolou kolize s políčky (nikdy nevlezou do políčka!)
+    const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9, flatShading: true });
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2 + 0.12;
+      const dist = 26.8 + (i % 3) * 0.9;
+      const px = Math.cos(ang) * dist;
+      const pz = Math.sin(ang) * dist;
+      if (isClearOfTiles(px, pz, 3.0)) {
+        const palm = createPalmTree(0.9 + (i % 3) * 0.2);
+        palm.position.set(px, -0.1, pz);
+        palm.rotation.y = Math.random() * Math.PI * 2;
+        this.root.add(palm);
+      }
+
+      const rx = Math.cos(ang + 0.12) * (dist - 0.8);
+      const rz = Math.sin(ang + 0.12) * (dist - 0.8);
+      if (i % 2 === 0 && isClearOfTiles(rx, rz, 2.7)) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85 + (i % 3) * 0.3, 0), rockMat);
+        rock.position.set(rx, 0.15, rz);
+        rock.castShadow = true;
+        this.root.add(rock);
+      }
+    }
+
+    // Vnitřní dekorace (palmy a kvetoucí keře mezi vnější a vnitřní cestou)
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + 0.28;
+      const bx = Math.cos(ang) * 10.6;
+      const bz = Math.sin(ang) * 9.8;
+      if (isClearOfTiles(bx, bz, 3.1)) {
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), bushMat);
+        bush.position.set(bx, 0.45, bz);
+        bush.castShadow = true;
+        this.root.add(bush);
+      }
+    }
+
+    // ZKRÁCENÉ cesty a dřevěné mosty se zábradlím (TRIM = 1.32 na každém konci -> NIKDY neproleze do políčka!)
+    const pathMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xe7c88d, roughness: 0.92 });
+    const graveyardPathMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.9 });
+    const bridgeMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.82 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x5c3415, roughness: 0.9 });
+    const TRIM = 1.32;
+
+    for (const tile of BOARD_TILES) {
+      for (const nextId of tile.next) {
+        const nt = getTile(nextId);
+        const dx = nt.x - tile.x;
+        const dy = nt.y - tile.y;
+        const dz = nt.z - tile.z;
+        const len = Math.hypot(dx, dy, dz);
+        const segLen = Math.max(0.25, len - TRIM * 2);
+        const isBr = tile.isBridge || nt.isBridge;
+        const isGraveExit = tile.type === "graveyard";
+        const midX = (tile.x + nt.x) / 2;
+        const midY = (tile.y + nt.y) / 2 - 0.24;
+        const midZ = (tile.z + nt.z) / 2;
+
+        const connGroup = new THREE.Group();
+        connGroup.position.set(midX, midY, midZ);
+        connGroup.lookAt(nt.x, nt.y - 0.24, nt.z);
+
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(isBr ? 1.18 : 0.86, 0.16, segLen),
+          isBr ? bridgeMat : isGraveExit ? graveyardPathMat : pathMat
+        );
+        bar.receiveShadow = true;
+        bar.castShadow = isBr;
+        connGroup.add(bar);
+
+        if (isBr && segLen > 0.7) {
+          // Dřevěné zábradlí po stranách mostu!
+          for (const sx of [-0.56, 0.56]) {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, segLen), railMat);
+            rail.position.set(sx, 0.34, 0);
+            connGroup.add(rail);
+            for (const sz of [-segLen * 0.42, segLen * 0.42]) {
+              const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), railMat);
+              post.position.set(sx, 0.18, sz);
+              connGroup.add(post);
+            }
+          }
+        }
+        this.root.add(connGroup);
+      }
+    }
+
+    // Osmiúhelníková kamenná políčka s ostrým 256×256 malovaným emblémem (bez rozmazaných emoji!)
+    const padGeo = new THREE.CylinderGeometry(1.24, 1.38, 0.34, 8);
+    const rimGeo = new THREE.TorusGeometry(1.24, 0.095, 6, 8);
+    for (const tile of BOARD_TILES) {
+      const info = TILE_TYPES[tile.type] || TILE_TYPES.keys;
+      const g = new THREE.Group();
+      g.position.set(tile.x, tile.y - 0.17, tile.z);
+
+      const pad = new THREE.Mesh(
+        padGeo,
+        new THREE.MeshStandardMaterial({ color: info.color, roughness: 0.4, metalness: 0.12 })
+      );
+      pad.receiveShadow = true;
+      pad.castShadow = true;
+      g.add(pad);
+
+      const rim = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: info.rim, roughness: 0.3, metalness: 0.25 }));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.16;
+      g.add(rim);
+
+      const emblemTex = getTileEmblemTexture(tile.type);
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.95, 16),
+        new THREE.MeshBasicMaterial({
+          map: emblemTex,
+          transparent: true,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.195;
+      g.add(disc);
+
+      this.root.add(g);
+      this.tileMeshes.set(tile.id, g);
+
+      // Speciální 3D dekorace pouze pokud jsou čistě mimo jiná políčka
+      const outLen = Math.hypot(tile.x, tile.z) || 1;
+      const ox = tile.x + (tile.x / outLen) * 2.4;
+      const oz = tile.z + (tile.z / outLen) * 2.4;
+      if (tile.type === "branch" && isClearOfTiles(ox, oz, 2.2)) {
+        const torch = createTikiTorch();
+        torch.position.set(ox, tile.y - 0.1, oz);
+        this.root.add(torch);
+        this.torches.push(torch);
+      } else if (tile.type === "cannon" && isClearOfTiles(ox, oz, 2.2)) {
+        const cannon = createCannonProp();
+        cannon.position.set(ox, tile.y - 0.1, oz);
+        cannon.lookAt(0, tile.y + 0.5, 0);
+        this.root.add(cannon);
+      }
+    }
+
+    // Truhla s pohárem
+    this.chest = createChestMesh();
+    this.root.add(this.chest);
+    this._placeChest(this.currentChestTile);
+
+    // Falešná Mimic truhla (vypadá stejně dokud nekousne!)
+    this.mimicChest = createChestMesh();
+    this.mimicChest.visible = false;
+    this.root.add(this.mimicChest);
+
+    // Zlatá tečkovaná cesta k truhle (breadcrumb trail)
+    const dotGeo = new THREE.SphereGeometry(0.18, 8, 8);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 });
+    for (let i = 0; i < 24; i++) {
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.visible = false;
+      this.root.add(dot);
+      this.trailDots.push(dot);
+    }
+
+    // 3D Kostka
+    this.dieMesh = createDieMesh();
+    this.root.add(this.dieMesh);
+  }
+
+  _placeChest(tileId) {
+    this.currentChestTile = tileId;
+    const t = getTile(tileId);
+    if (this.chest) {
+      this.chest.position.set(t.x, t.y + 0.05, t.z);
+    }
+  }
+
+  _rebuildTrail(fromTileId, chestTileId) {
+    const path = shortestPathTo(fromTileId, chestTileId);
+    const pts = [];
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = getTile(path[i]);
+      const b = getTile(path[i + 1]);
+      for (let s = 0; s < 3; s++) {
+        const k = s / 3;
+        pts.push(new THREE.Vector3(
+          a.x + (b.x - a.x) * k,
+          a.y + (b.y - a.y) * k + 0.35,
+          a.z + (b.z - a.z) * k
+        ));
+      }
+    }
+    this.trailPathPoints = pts;
+  }
+
+  _ensureOverlayBadge() {
+    if (!this.chestBadge) {
+      const el = document.createElement("div");
+      el.className = "world-chest-badge";
+      el.textContent = "🏆 POHÁR (40 🔑)";
+      this.overlayEl.appendChild(el);
+      this.chestBadge = el;
+    }
+    if (!this.graveyardBadge) {
+      const gel = document.createElement("div");
+      gel.className = "world-chest-badge";
+      gel.style.background = "rgba(15, 23, 42, 0.88)";
+      gel.style.borderColor = "#4ade80";
+      gel.style.color = "#86efac";
+      gel.textContent = "🪦 HŘBITOV";
+      this.overlayEl.appendChild(gel);
+      this.graveyardBadge = gel;
+    }
+  }
+
+  focusCameraOn(x, y, z, duration = 1.55) {
+    this.fxCameraFocus = {
+      target: new THREE.Vector3(x, y, z),
+      timer: duration,
+    };
+  }
+
+  triggerPawnKnockback(playerId, power = 1.0, dirX = null, dirZ = null) {
+    const rec = this.pawns.get(playerId);
+    if (!rec) return;
+    let dx = dirX;
+    let dz = dirZ;
+    if (dx === null || dz === null) {
+      const len = Math.hypot(rec.pos.x, rec.pos.z) || 1;
+      dx = rec.pos.x / len;
+      dz = rec.pos.z / len;
+    } else {
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len;
+      dz /= len;
+    }
+    rec.knockback = {
+      t: 0,
+      dur: 0.62,
+      dx: dx * 1.75 * power,
+      dz: dz * 1.75 * power,
+      height: 2.35 * power,
+    };
+    flashCharacterHit(rec.mesh, 0.42);
+  }
+
+  _spawnGraveyardSoul(fromTileId, toTileId = GRAVEYARD_TILE_ID) {
+    const ft = getTile(fromTileId);
+    const tt = getTile(toTileId);
+    const orb = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.92 })
+    );
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.88, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.42 })
+    );
+    orb.add(core, halo);
+    orb.position.set(ft.x, ft.y + 1.2, ft.z);
+    this.root.add(orb);
+    this.focusCameraOn(tt.x, tt.y + 1.2, tt.z, 1.9);
+    this.particles.spawnBurst({ x: ft.x, y: ft.y + 1.2, z: ft.z }, [0x4ade80, 0xc084fc, 0xffffff], 22, 8, 1.1);
+    sfx.playBuzzer();
+    this.fxQueue.push({
+      mesh: orb,
+      start: new THREE.Vector3(ft.x, ft.y + 1.4, ft.z),
+      end: new THREE.Vector3(tt.x, tt.y + 1.4, tt.z),
+      arcH: 11,
+      t: 0,
+      dur: 1.05,
+      onDone: () => {
+        this.particles.spawnBurst({ x: tt.x, y: tt.y + 1.3, z: tt.z }, [0x4ade80, 0x86efac, 0xc084fc], 28, 10, 1.25);
+        this.sm.triggerShake(0.45, 0.25);
+      },
+    });
+  }
+
+  syncState(state) {
+    if (!state || !state.players) return;
+    this.activePlayerId = state.activePlayerId || null;
+    if (state.chestTileId !== undefined && state.chestTileId !== this.currentChestTile) {
+      this._placeChest(state.chestTileId);
+      const t = getTile(state.chestTileId);
+      this.particles.spawnBurst({ x: t.x, y: t.y + 1.2, z: t.z }, [0xfacc15, 0xfef08a, 0xffffff], 24, 9, 1.15);
+    }
+    if (this.mimicChest) {
+      if (state.mimicTileId !== null && state.mimicTileId !== undefined) {
+        this.currentMimicTile = state.mimicTileId;
+        const mt = getTile(state.mimicTileId);
+        this.mimicChest.position.set(mt.x, mt.y + 0.05, mt.z);
+        this.mimicChest.visible = true;
+      } else {
+        this.mimicChest.visible = false;
+      }
+    }
+    const activeP = state.players[this.activePlayerId];
+    if (activeP) {
+      this._rebuildTrail(activeP.tileId, state.chestTileId);
+    }
+
+    const byTile = new Map();
+    const ids = Object.keys(state.players);
+    for (const id of ids) {
+      const p = state.players[id];
+      const list = byTile.get(p.tileId) || [];
+      list.push(id);
+      byTile.set(p.tileId, list);
+    }
+
+    for (const [id, rec] of this.pawns.entries()) {
+      if (!state.players[id]) {
+        this.root.remove(rec.mesh);
+        rec.labelEl?.remove();
+        this.pawns.delete(id);
+      }
+    }
+
+    for (const id of ids) {
+      const p = state.players[id];
+      const groupList = byTile.get(p.tileId) || [id];
+      const idx = groupList.indexOf(id);
+      const off = getOffsetOnTile(p.tileId, idx, groupList.length);
+      if (state.chestTileId !== undefined && p.tileId === state.chestTileId) {
+        off.z += 0.68;
+      }
+
+      let rec = this.pawns.get(id);
+      if (!rec) {
+        const mesh = createCharacterMesh(p.avatar);
+        mesh.position.set(off.x, off.y, off.z);
+        // Bublina štítu
+        const shieldBubble = new THREE.Mesh(
+          new THREE.SphereGeometry(0.95, 14, 12),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, wireframe: false })
+        );
+        shieldBubble.position.y = 0.95;
+        shieldBubble.visible = false;
+        mesh.add(shieldBubble);
+        // Včelí roj kolem postavy
+        const beeGroup = new THREE.Group();
+        const beeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+        for (let bi = 0; bi < 4; bi++) {
+          const bee = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.22), beeMat);
+          const ba = (bi / 4) * Math.PI * 2;
+          bee.position.set(Math.cos(ba) * 0.85, 1.55 + (bi % 2) * 0.22, Math.sin(ba) * 0.85);
+          beeGroup.add(bee);
+        }
+        beeGroup.visible = false;
+        mesh.add(beeGroup);
+        // Ledová kostka (zmrazení)
+        const iceCube = new THREE.Mesh(
+          new THREE.BoxGeometry(1.38, 1.85, 1.38),
+          new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x06b6d4, emissiveIntensity: 0.3, transparent: true, opacity: 0.42, roughness: 0.1 })
+        );
+        iceCube.position.y = 0.92;
+        iceCube.visible = false;
+        mesh.add(iceCube);
+        mesh.userData.shieldBubble = shieldBubble;
+        mesh.userData.beeGroup = beeGroup;
+        mesh.userData.iceCube = iceCube;
+        this.root.add(mesh);
+
+        const labelEl = document.createElement("div");
+        labelEl.className = "world-label";
+        labelEl.innerHTML = `<div class="world-tag"><span class="dot"></span><span class="nm"></span></div><div class="world-hp-mini"><i></i></div>`;
+        this.overlayEl.appendChild(labelEl);
+
+        rec = {
+          mesh,
+          pos: new THREE.Vector3(off.x, off.y, off.z),
+          targetPos: new THREE.Vector3(off.x, off.y, off.z),
+          hopProgress: 1,
+          labelEl,
+          tagEl: labelEl.querySelector(".world-tag"),
+          nameEl: labelEl.querySelector(".nm"),
+          dotEl: labelEl.querySelector(".dot"),
+          hpBarEl: labelEl.querySelector(".world-hp-mini > i"),
+          lastTileId: p.tileId,
+          ko: false,
+          knockback: null,
+        };
+        rec.nameEl.textContent = p.name;
+        rec.dotEl.style.background = mesh.userData.colorHex ? `#${mesh.userData.colorHex.toString(16).padStart(6, "0")}` : "#fff";
+        this.pawns.set(id, rec);
+      }
+
+      const prevTileId = rec.lastTileId;
+      const wasKo = rec.ko;
+      if (rec.lastTileId !== p.tileId) {
+        rec.lastTileId = p.tileId;
+        rec.hopProgress = 0;
+        sfx.playHop();
+      }
+      rec.targetPos.set(off.x, off.y, off.z);
+      rec.ko = Boolean(p.ko);
+      // Záložní detekce smrti na Hřbitov (např. při vícenásobné smrti z kaktusové bomby)
+      if (!wasKo && rec.ko && p.tileId === GRAVEYARD_TILE_ID) {
+        const lastTs = this.lastGraveyardFx.get(id) || 0;
+        if (performance.now() - lastTs > 600) {
+          this.lastGraveyardFx.set(id, performance.now());
+          this._spawnGraveyardSoul(prevTileId, GRAVEYARD_TILE_ID);
+        }
+      }
+      if (rec.mesh.userData.shieldBubble) rec.mesh.userData.shieldBubble.visible = Boolean(p.shield && !p.ko);
+      if (rec.mesh.userData.beeGroup) rec.mesh.userData.beeGroup.visible = Boolean(p.beeTurns > 0 && !p.ko);
+      if (rec.mesh.userData.iceCube) rec.mesh.userData.iceCube.visible = Boolean(p.frozen && !p.ko);
+      rec.hpBarEl.style.width = `${Math.max(0, Math.min(100, (p.hp / 30) * 100))}%`;
+      rec.tagEl.classList.toggle("active-turn", id === this.activePlayerId);
+    }
+
+    // Smrtky (Reaper ghosts) na zabraných políčkách
+    const reapers = state.reapers || {};
+    for (const [tidStr, mesh] of this.reaperMeshes.entries()) {
+      if (!reapers[tidStr]) {
+        this.root.remove(mesh);
+        this.reaperMeshes.delete(tidStr);
+      }
+    }
+    for (const [tidStr, info] of Object.entries(reapers)) {
+      if (!info || !info.ownerId) continue;
+      if (!this.reaperMeshes.has(tidStr)) {
+        const owner = state.players[info.ownerId];
+        const col = owner ? getAvatar(owner.avatar).color : 0xa855f7;
+        const rm = createReaperMesh(col);
+        const t = getTile(Number(tidStr));
+        rm.position.set(t.x, t.y + 0.05, t.z);
+        this.root.add(rm);
+        this.reaperMeshes.set(tidStr, rm);
+      }
+    }
+
+    const mines = state.mines || {};
+    for (const [tidStr, mesh] of this.mineMeshes.entries()) {
+      if (!mines[tidStr]) {
+        this.root.remove(mesh);
+        this.mineMeshes.delete(tidStr);
+      }
+    }
+    for (const [tidStr, ownerId] of Object.entries(mines)) {
+      if (!ownerId) continue;
+      if (!this.mineMeshes.has(tidStr)) {
+        const t = getTile(Number(tidStr));
+        const mineG = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 10, 8),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.35 })
+        );
+        body.position.y = 0.28;
+        const led = new THREE.Mesh(
+          new THREE.SphereGeometry(0.15, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xef4444 })
+        );
+        led.position.y = 0.68;
+        mineG.add(body, led);
+        mineG.position.set(t.x + 0.58, t.y, t.z - 0.48);
+        mineG.userData = { led };
+        this.root.add(mineG);
+        this.mineMeshes.set(tidStr, mineG);
+      }
+    }
+
+    // Banánové slupky na mapě
+    const bananas = state.bananas || {};
+    for (const [tidStr, mesh] of this.bananaMeshes.entries()) {
+      if (!bananas[tidStr]) {
+        this.root.remove(mesh);
+        this.bananaMeshes.delete(tidStr);
+      }
+    }
+    for (const [tidStr, ownerId] of Object.entries(bananas)) {
+      if (!ownerId) continue;
+      if (!this.bananaMeshes.has(tidStr)) {
+        const t = getTile(Number(tidStr));
+        const bg = new THREE.Group();
+        const peelMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.25, roughness: 0.35 });
+        const tipMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 });
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * Math.PI * 2;
+          const petal = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.56, 6), peelMat);
+          petal.position.set(Math.cos(a) * 0.22, 0.16, Math.sin(a) * 0.22);
+          petal.rotation.z = Math.cos(a) * -1.05;
+          petal.rotation.x = Math.sin(a) * 1.05;
+          bg.add(petal);
+        }
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.24, 6), tipMat);
+        stem.position.y = 0.36;
+        bg.add(stem);
+        bg.position.set(t.x - 0.45, t.y + 0.04, t.z + 0.42);
+        this.root.add(bg);
+        this.bananaMeshes.set(tidStr, bg);
+      }
+    }
+
+    // Spadlé barevné 3D klíče pod zasaženými hráči!
+    const dropped = state.droppedKeys || {};
+    for (const [tidStr, rec] of this.droppedKeyMeshes.entries()) {
+      if (!dropped[tidStr] || dropped[tidStr].amount <= 0) {
+        this.root.remove(rec.mesh);
+        rec.badge?.remove();
+        this.droppedKeyMeshes.delete(tidStr);
+      }
+    }
+    for (const [tidStr, pile] of Object.entries(dropped)) {
+      if (!pile || pile.amount <= 0) continue;
+      let rec = this.droppedKeyMeshes.get(tidStr);
+      if (!rec || rec.colorNum !== pile.colorNum) {
+        if (rec) {
+          this.root.remove(rec.mesh);
+          rec.badge?.remove();
+        }
+        const mesh = createDroppedKeyCluster(pile.colorNum || 0xfacc15, pile.amount);
+        const t = getTile(Number(tidStr));
+        mesh.position.set(t.x, t.y + 0.04, t.z);
+        this.root.add(mesh);
+
+        const badge = document.createElement("div");
+        badge.className = "world-chest-badge";
+        badge.style.background = pile.colorHex || "#facc15";
+        badge.style.borderColor = "#fff";
+        badge.style.color = "#fff";
+        badge.textContent = `🔑 ${pile.amount}`;
+        this.overlayEl.appendChild(badge);
+        rec = { mesh, badge, colorNum: pile.colorNum, tileId: Number(tidStr) };
+        this.droppedKeyMeshes.set(tidStr, rec);
+      } else {
+        rec.badge.textContent = `🔑 ${pile.amount}`;
+      }
+    }
+
+    if (state.lastFx && state.lastFx.id !== this._lastFxId) {
+      this._lastFxId = state.lastFx.id;
+      this.playFx(state.lastFx);
+    }
+  }
+
+  playFx(fx) {
+    if (!fx) return;
+    if (fx.type === "dice") {
+      this.dieSpinning = true;
+      this.dieTargetPlayerId = fx.playerId;
+      this.dieTimer = 0.9;
+      this.dieMesh.visible = true;
+    } else if (fx.type === "popup" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) this.spawnPopup(rec.pos.x, rec.pos.y + 2.35, rec.pos.z, fx.text, fx.color || "#fef08a");
+    } else if (fx.type === "punch") {
+      const from = this.pawns.get(fx.fromId);
+      const to = this.pawns.get(fx.toId);
+      if (from && to) {
+        const glove = createBoxingGloveMesh();
+        const start = from.pos.clone().add(new THREE.Vector3(0, 1.25, 0));
+        const end = to.pos.clone().add(new THREE.Vector3(0, 1.2, 0));
+        glove.position.copy(start);
+        glove.lookAt(end);
+        this.root.add(glove);
+        this.focusCameraOn(to.pos.x, to.pos.y + 1.0, to.pos.z, 1.45);
+        this.fxQueue.push({
+          mesh: glove,
+          start,
+          end,
+          arcH: 0.9,
+          t: 0,
+          dur: 0.48,
+          onDone: () => {
+            const hitIds = fx.targetIds && fx.targetIds.length ? fx.targetIds : [fx.toId];
+            for (const tid of hitIds) {
+              const tRec = this.pawns.get(tid);
+              if (tRec) {
+                const dx = tRec.pos.x - from.pos.x;
+                const dz = tRec.pos.z - from.pos.z;
+                this.triggerPawnKnockback(tid, 1.35, dx, dz);
+                this.particles.spawnBurst(tRec.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), [0xef4444, 0xfacc15, 0xffffff], 20, 11, 1.15);
+              }
+            }
+            const ring = new THREE.Mesh(
+              new THREE.TorusGeometry(0.85, 0.28, 8, 22),
+              new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.92 })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.copy(end);
+            this.root.add(ring);
+            this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.45 });
+            this.sm.triggerShake(0.65, 0.35);
+            sfx.playHit();
+          },
+        });
+      }
+    } else if (fx.type === "cannon" && fx.fromTile !== undefined && fx.toTile !== undefined) {
+      const ft = getTile(fx.fromTile);
+      const tt = getTile(fx.toTile);
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.65, 12, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      this.root.add(ball);
+      this.focusCameraOn(tt.x, tt.y + 1.2, tt.z, 1.55);
+      this.particles.spawnBurst({ x: ft.x, y: ft.y + 1, z: ft.z }, [0xf97316, 0x94a3b8, 0xfef08a], 22, 9, 1.1);
+      sfx.playExplosion();
+      this.fxQueue.push({
+        mesh: ball,
+        start: new THREE.Vector3(ft.x, ft.y + 1.2, ft.z),
+        end: new THREE.Vector3(tt.x, tt.y + 1.2, tt.z),
+        arcH: 10,
+        t: 0,
+        dur: 0.85,
+        onDone: () => {
+          this.particles.spawnBurst({ x: tt.x, y: tt.y + 1, z: tt.z }, [0x38bdf8, 0xfacc15], 24, 9, 1.15);
+          this.sm.triggerShake(0.5, 0.28);
+        },
+      });
+    } else if (fx.type === "wrecking_ball" && (fx.toId || fx.playerId)) {
+      const targetId = fx.toId || fx.playerId;
+      const rec = this.pawns.get(targetId);
+      if (rec) {
+        const pivot = createWreckingBallPivot();
+        pivot.position.set(rec.pos.x, rec.pos.y + 12.2, rec.pos.z);
+        pivot.rotation.y = Math.atan2(rec.pos.z, rec.pos.x) + Math.PI * 0.5;
+        pivot.rotation.z = -1.15;
+        this.root.add(pivot);
+        this.focusCameraOn(rec.pos.x, rec.pos.y + 1.5, rec.pos.z, 1.85);
+        this.fxQueue.push({
+          mesh: pivot,
+          type: "pendulum",
+          targetId,
+          targetPos: rec.pos.clone(),
+          impacted: false,
+          t: 0,
+          dur: 0.96,
+        });
+      }
+    } else if (fx.type === "drop_keys" && fx.tileId !== undefined) {
+      const t = getTile(fx.tileId);
+      this.particles.spawnBurst({ x: t.x, y: t.y + 1.0, z: t.z }, [fx.colorNum || 0xfacc15, 0xfef08a], 18, 7, 0.95);
+      sfx.playCoin();
+    } else if (fx.type === "shield" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(0.95, 16, 12),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, wireframe: true })
+        );
+        dome.position.set(rec.pos.x, rec.pos.y + 1.0, rec.pos.z);
+        this.root.add(dome);
+        this.fxQueue.push({ mesh: dome, type: "pulse_fade", t: 0, dur: 0.55 });
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1, 0)), [0x38bdf8, 0x67e8f9, 0xffffff], 18, 6, 0.85, -2);
+        sfx.playHeal();
+      }
+    } else if (fx.type === "mine_place" && fx.tileId !== undefined) {
+      const t = getTile(fx.tileId);
+      this.particles.spawnBurst({ x: t.x, y: t.y + 0.5, z: t.z }, [0xef4444, 0x475569, 0xfacc15], 14, 5, 0.8);
+      sfx.playHit();
+    } else if (fx.type === "beehive" && fx.fromId && fx.toId) {
+      const from = this.pawns.get(fx.fromId);
+      const to = this.pawns.get(fx.toId);
+      if (from && to) {
+        const hive = createBeehiveMesh();
+        const start = from.pos.clone().add(new THREE.Vector3(0, 1.5, 0));
+        const end = to.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+        hive.position.copy(start);
+        this.root.add(hive);
+        this.focusCameraOn(to.pos.x, to.pos.y + 1.2, to.pos.z, 1.5);
+        this.fxQueue.push({
+          mesh: hive,
+          start,
+          end,
+          arcH: 5.5,
+          spin: true,
+          t: 0,
+          dur: 0.58,
+          onDone: () => {
+            const hitIds = fx.targetIds && fx.targetIds.length ? fx.targetIds : [fx.toId];
+            for (const tid of hitIds) {
+              const tRec = this.pawns.get(tid);
+              if (tRec) {
+                this.particles.spawnBurst(tRec.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), [0xfacc15, 0x1e293b, 0xfde047], 20, 8, 1.1, -1.5);
+                flashCharacterHit(tRec.mesh, 0.28);
+              }
+            }
+            sfx.playBuzzer();
+          },
+        });
+      }
+    } else if (fx.type === "cactus_bomb" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        const cactus = createCactusBombMesh();
+        cactus.position.set(rec.pos.x, rec.pos.y + 1.4, rec.pos.z);
+        this.root.add(cactus);
+        this.focusCameraOn(rec.pos.x, rec.pos.y + 1.5, rec.pos.z, 1.6);
+        this.fxQueue.push({
+          mesh: cactus,
+          type: "cactus_charge",
+          basePos: rec.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
+          targetIds: fx.targetIds || [],
+          t: 0,
+          dur: 0.62,
+        });
+      }
+    } else if (fx.type === "magnet" && fx.fromId && fx.toId) {
+      const from = this.pawns.get(fx.fromId);
+      const to = this.pawns.get(fx.toId);
+      if (from && to) {
+        const mid = from.pos.clone().lerp(to.pos, 0.5).add(new THREE.Vector3(0, 2.8, 0));
+        const mag = createMagnetMesh();
+        mag.position.copy(mid);
+        this.root.add(mag);
+        this.focusCameraOn(mid.x, mid.y - 1.2, mid.z, 1.45);
+        this.fxQueue.push({
+          mesh: mag,
+          type: "magnet_pull",
+          start: to.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
+          end: from.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
+          mid,
+          sparkT: 0,
+          t: 0,
+          dur: 0.62,
+          onDone: () => {
+            this.particles.spawnBurst(from.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), [0xfacc15, 0xfef08a], 18, 7, 1.0);
+            sfx.playCoin();
+          },
+        });
+      }
+    } else if (fx.type === "eggplant" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        const egg = createEggplantMesh();
+        egg.position.set(rec.pos.x, rec.pos.y + 1.4, rec.pos.z);
+        this.root.add(egg);
+        this.focusCameraOn(rec.pos.x, rec.pos.y + 1.6, rec.pos.z, 1.5);
+        this.fxQueue.push({
+          mesh: egg,
+          type: "eggplant_spin",
+          basePos: rec.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
+          t: 0,
+          dur: 0.6,
+          onDone: () => {
+            this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 2.1, 0)), [0xa855f7, 0xfacc15, 0x38bdf8, 0xf43f5e, 0x4ade80], 34, 11, 1.2);
+            this.sm.triggerShake(0.4, 0.25);
+            sfx.playGoblet();
+          },
+        });
+      }
+    } else if (fx.type === "graveyard_send" && fx.fromTile !== undefined) {
+      if (fx.playerId) this.lastGraveyardFx.set(fx.playerId, performance.now());
+      this._spawnGraveyardSoul(fx.fromTile, fx.toTile ?? GRAVEYARD_TILE_ID);
+    } else if (fx.type === "explosion" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), [0xef4444, 0xf97316, 0xfacc15], 26, 10, 1.25);
+        this.triggerPawnKnockback(fx.playerId, 0.85);
+        this.sm.triggerShake(0.55, 0.35);
+        sfx.playExplosion();
+      }
+    } else if (fx.type === "heal" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1, 0)), [0x4ade80, 0x86efac, 0xffffff], 18, 5, 0.9, -4);
+        sfx.playHeal();
+      }
+    } else if (fx.type === "swap" && fx.fromId && fx.toId) {
+      const a = this.pawns.get(fx.fromId);
+      const b = this.pawns.get(fx.toId);
+      if (a && b) {
+        this.particles.spawnBurst(a.pos.clone().add(new THREE.Vector3(0, 1, 0)), [0x22d3ee, 0xa855f7], 18, 6, 1.0);
+        this.particles.spawnBurst(b.pos.clone().add(new THREE.Vector3(0, 1, 0)), [0x22d3ee, 0xa855f7], 18, 6, 1.0);
+        sfx.playGoblet();
+      }
+    } else if (fx.type === "goblet" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), [0xfacc15, 0xfef08a, 0x38bdf8, 0xfb7185], 40, 11, 1.25);
+        this.sm.triggerShake(0.32, 0.25);
+        sfx.playGoblet();
+      }
+    } else if (fx.type === "rocket" && fx.fromId && fx.toId) {
+      const from = this.pawns.get(fx.fromId);
+      const to = this.pawns.get(fx.toId);
+      if (from && to) {
+        const rkt = createRocketMesh();
+        const start = from.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+        const end = to.pos.clone().add(new THREE.Vector3(0, 1.2, 0));
+        this.root.add(rkt);
+        this.focusCameraOn(to.pos.x, to.pos.y + 1.2, to.pos.z, 1.65);
+        sfx.playExplosion();
+        this.fxQueue.push({
+          mesh: rkt,
+          start,
+          end,
+          arcH: 9.0,
+          orientToPath: true,
+          t: 0,
+          dur: 0.68,
+          onDone: () => {
+            const hitIds = fx.targetIds && fx.targetIds.length ? fx.targetIds : [fx.toId];
+            for (const tid of hitIds) {
+              const tRec = this.pawns.get(tid);
+              if (tRec) {
+                const dx = tRec.pos.x - to.pos.x || (tRec.pos.x - from.pos.x);
+                const dz = tRec.pos.z - to.pos.z || (tRec.pos.z - from.pos.z);
+                this.triggerPawnKnockback(tid, 1.2, dx, dz);
+                this.particles.spawnBurst(tRec.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), [0xef4444, 0xf97316, 0xfacc15], 24, 12, 1.25);
+              }
+            }
+            const ring = new THREE.Mesh(
+              new THREE.TorusGeometry(0.95, 0.3, 8, 26),
+              new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.94 })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.copy(end);
+            this.root.add(ring);
+            this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.55 });
+            this.sm.triggerShake(0.72, 0.4);
+            sfx.playExplosion();
+          },
+        });
+      }
+    } else if (fx.type === "shotgun" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.focusCameraOn(rec.pos.x, rec.pos.y + 1.2, rec.pos.z, 1.3);
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.8, 0.28, 8, 22),
+          new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.copy(rec.pos).add(new THREE.Vector3(0, 1.0, 0));
+        this.root.add(ring);
+        this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.45 });
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), [0xfde047, 0xf97316, 0xffffff], 22, 10, 1.05);
+        for (const tid of fx.targetIds || []) {
+          const tRec = this.pawns.get(tid);
+          if (tRec) {
+            this.triggerPawnKnockback(tid, 0.95, tRec.pos.x - rec.pos.x, tRec.pos.z - rec.pos.z);
+          }
+        }
+        this.sm.triggerShake(0.5, 0.28);
+        sfx.playExplosion();
+      }
+    } else if (fx.type === "mimic" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), [0xef4444, 0xa855f7, 0xfacc15], 26, 10, 1.2);
+        this.triggerPawnKnockback(fx.playerId, 1.1);
+        this.sm.triggerShake(0.55, 0.3);
+        sfx.playBuzzer();
+      }
+    } else if (fx.type === "reaper" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), [0xa855f7, 0xef4444, 0xf8fafc], 22, 8, 1.1);
+        flashCharacterHit(rec.mesh, 0.35);
+        this.sm.triggerShake(0.45, 0.25);
+        sfx.playHit();
+      }
+    } else if (fx.type === "lightning" && Array.isArray(fx.targetIds)) {
+      const boltMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+      fx.targetIds.forEach((tid, idx) => {
+        const rec = this.pawns.get(tid);
+        if (!rec) return;
+        if (idx === 0) this.focusCameraOn(rec.pos.x, rec.pos.y + 2.2, rec.pos.z, 1.85);
+        const lg = new THREE.Group();
+        const cloud = new THREE.Mesh(new THREE.DodecahedronGeometry(1.7, 0), cloudMat);
+        cloud.scale.set(1.5, 0.6, 1.2);
+        cloud.position.y = 11.2;
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), boltMat);
+        b1.position.set(-0.35, 8.2, 0); b1.rotation.z = -0.18;
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 6.2, 0.38), boltMat);
+        b2.position.set(0.25, 3.6, 0); b2.rotation.z = 0.14;
+        lg.add(cloud, b1, b2);
+        lg.position.set(rec.pos.x, rec.pos.y, rec.pos.z);
+        this.root.add(lg);
+        this.fxQueue.push({
+          mesh: lg,
+          type: "bolt_flash",
+          targetId: tid,
+          targetPos: rec.pos.clone(),
+          impacted: false,
+          t: 0,
+          dur: 0.72,
+        });
+      });
+    } else if (fx.type === "ufo_abduct" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      const tt = fx.toTile !== undefined ? getTile(fx.toTile) : null;
+      if (rec) {
+        this.focusCameraOn(rec.pos.x, rec.pos.y + 2.2, rec.pos.z, 1.9);
+        const ug = new THREE.Group();
+        const saucer = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.85, 1.85, 0.55, 16),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 })
+        );
+        saucer.position.y = 5.4;
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(0.82, 12, 10),
+          new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.82 })
+        );
+        dome.position.y = 5.75;
+        const beam = new THREE.Mesh(
+          new THREE.ConeGeometry(1.9, 5.4, 16, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.34, side: THREE.DoubleSide })
+        );
+        beam.position.y = 2.7;
+        ug.add(saucer, dome, beam);
+        ug.position.set(rec.pos.x, rec.pos.y, rec.pos.z);
+        this.root.add(ug);
+        sfx.playGoblet();
+        this.fxQueue.push({
+          mesh: ug,
+          type: "ufo_lift",
+          basePos: rec.pos.clone(),
+          destPos: tt ? new THREE.Vector3(tt.x, tt.y, tt.z) : null,
+          t: 0,
+          dur: 0.9,
+          onDone: () => {
+            this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), [0x4ade80, 0x38bdf8, 0xffffff], 22, 9, 1.1);
+            if (tt) {
+              this.particles.spawnBurst({ x: tt.x, y: tt.y + 1.2, z: tt.z }, [0x4ade80, 0xa855f7], 22, 9, 1.1);
+            }
+          },
+        });
+      }
+    } else if (fx.type === "freeze_ray" && fx.fromId && fx.toId) {
+      const from = this.pawns.get(fx.fromId);
+      const to = this.pawns.get(fx.toId);
+      if (from && to) {
+        const shard = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.48, 0),
+          new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
+        );
+        const start = from.pos.clone().add(new THREE.Vector3(0, 1.25, 0));
+        const end = to.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+        shard.position.copy(start);
+        this.root.add(shard);
+        this.focusCameraOn(to.pos.x, to.pos.y + 1.1, to.pos.z, 1.5);
+        this.fxQueue.push({
+          mesh: shard,
+          start,
+          end,
+          arcH: 1.6,
+          spin: true,
+          t: 0,
+          dur: 0.52,
+          onDone: () => {
+            this.particles.spawnBurst(end, [0x67e8f9, 0xe0f2fe, 0xffffff], 26, 9, 1.15);
+            flashCharacterHit(to.mesh, 0.35);
+            this.sm.triggerShake(0.32, 0.2);
+            sfx.playHeal();
+          },
+        });
+      }
+    } else if (fx.type === "banana_place" && fx.tileId !== undefined) {
+      const t = getTile(fx.tileId);
+      this.particles.spawnBurst({ x: t.x, y: t.y + 0.5, z: t.z }, [0xfacc15, 0xfef08a], 10, 4, 0.7);
+      sfx.playHop();
+    } else if (fx.type === "banana_slip" && fx.playerId) {
+      const rec = this.pawns.get(fx.playerId);
+      if (rec) {
+        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), [0xfacc15, 0xffffff, 0xf97316], 20, 9, 1.05);
+        this.triggerPawnKnockback(fx.playerId, 1.0);
+        this.sm.triggerShake(0.38, 0.22);
+        sfx.playBuzzer();
+      }
+    } else if (fx.type === "aoe") {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1, 0.3, 8, 32),
+        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, 1.8, 0);
+      this.root.add(ring);
+      this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.72 });
+      this.sm.triggerShake(0.65, 0.42);
+      sfx.playExplosion();
+    }
+  }
+
+  spawnPopup(x, y, z, text, color = "#fef08a") {
+    const el = document.createElement("div");
+    el.className = "world-popup";
+    el.textContent = text;
+    el.style.color = color;
+    this.overlayEl.appendChild(el);
+    this.popups.push({ x, y, z, el, age: 0 });
+  }
+
+  setOverview(enabled) {
+    this.overviewMode = Boolean(enabled);
+  }
+
+  setOverlayVisible(visible) {
+    this.overlayEl.classList.toggle("hidden", !visible);
+  }
+
+  update(dt, elapsed, isLobby = false) {
+    if (!this.root.visible) return;
+
+    this.clouds?.userData?.update(dt, elapsed);
+
+    if (this.waterTex) {
+      this.waterTex.offset.x += dt * 0.03;
+      this.waterTex.offset.y += dt * 0.015;
+    }
+    if (this.lavaTex) {
+      this.lavaTex.offset.x -= dt * 0.04;
+      this.lavaTex.offset.y += dt * 0.025;
+    }
+    if (this.ocean) {
+      this.ocean.position.y = -1.35 + Math.sin(elapsed * 1.1) * 0.1;
+    }
+    if (this.foamRing) {
+      const s = 1 + Math.sin(elapsed * 1.4) * 0.02;
+      this.foamRing.scale.set(s, s, 1);
+    }
+    if (this.ship) {
+      this.ship.position.y = -1.1 + Math.sin(elapsed * 1.6) * 0.18;
+      this.ship.rotation.z = Math.sin(elapsed * 1.1) * 0.05;
+    }
+    if (this.pyramid?.userData?.idol) {
+      this.pyramid.userData.idol.rotation.y += dt * 1.4;
+      this.pyramid.userData.idol.position.y = 5.75 + Math.sin(elapsed * 2.5) * 0.18;
+    }
+
+    // Racci
+    for (const g of this.gulls) {
+      const u = g.userData;
+      u.a += dt * 0.32;
+      g.position.set(Math.cos(u.a) * u.r, u.y + Math.sin(elapsed * 1.2 + u.a) * 0.4, Math.sin(u.a) * u.r);
+      g.rotation.y = -u.a;
+      const flap = Math.sin(elapsed * 6.5 + u.a * 4) * 0.35;
+      u.wL.rotation.y = flap;
+      u.wR.rotation.y = -flap;
+    }
+
+    // Kouř ze sopky
+    this.smokeTimer -= dt;
+    if (this.smokeTimer <= 0) {
+      this.smokeTimer = 0.7;
+      this.particles.spawnBurst({ x: 0, y: 6.9, z: 0 }, [0x334155, 0x475569, 0xf97316], 2, 2.2, 1.3, -2.6);
+    }
+
+    // Plameny pochodní
+    for (let i = 0; i < this.torches.length; i++) {
+      const fl = this.torches[i].userData.flame;
+      const sc = 0.9 + Math.sin(elapsed * 14 + i) * 0.18;
+      fl.scale.set(1, sc, 1);
+      fl.material.color.setHex(Math.sin(elapsed * 18 + i) > 0 ? 0xfb923c : 0xfde047);
+    }
+
+    // Truhla & Mimic truhla
+    if (this.chest?.userData?.cup) {
+      this.chest.userData.cup.rotation.y += dt * 1.8;
+      this.chest.userData.cup.position.y = 2.05 + Math.sin(elapsed * 3.2) * 0.18;
+      this.chest.userData.beam.rotation.y -= dt * 0.5;
+    }
+    if (this.mimicChest?.visible && this.mimicChest.userData?.cup) {
+      this.mimicChest.userData.cup.rotation.y += dt * 1.8;
+      this.mimicChest.userData.cup.position.y = 2.05 + Math.sin(elapsed * 3.2 + 1) * 0.18;
+      this.mimicChest.userData.beam.rotation.y -= dt * 0.5;
+    }
+
+    // Zlatá tečkovaná cesta k truhle (breadcrumb trail)
+    const pts = this.trailPathPoints || [];
+    for (let i = 0; i < this.trailDots.length; i++) {
+      const dot = this.trailDots[i];
+      if (!isLobby && pts.length > 0 && i < pts.length) {
+        dot.visible = true;
+        const p = pts[i];
+        dot.position.set(p.x, p.y + Math.sin(elapsed * 5 - i * 0.7) * 0.12, p.z);
+        const pulse = 0.75 + Math.max(0, Math.sin(elapsed * 6 - i * 0.6)) * 0.45;
+        dot.scale.setScalar(pulse);
+      } else {
+        dot.visible = false;
+      }
+    }
+
+    // Animace Smrtek & spadlých 3D klíčů
+    for (const rm of this.reaperMeshes.values()) {
+      rm.position.y = Math.sin(elapsed * 2.5) * 0.18 + 0.35;
+      rm.rotation.y += dt * 0.6;
+    }
+    for (const rec of this.droppedKeyMeshes.values()) {
+      rec.mesh.userData.keysGroup.rotation.y += dt * 2.4;
+      rec.mesh.userData.keysGroup.position.y = Math.sin(elapsed * 4) * 0.12;
+      const kp = this.sm.projectToScreen(rec.mesh.position.x, rec.mesh.position.y + 1.55, rec.mesh.position.z);
+      if (rec.badge) {
+        rec.badge.style.display = !isLobby && kp.visible ? "block" : "none";
+        rec.badge.style.left = `${kp.x}px`;
+        rec.badge.style.top = `${kp.y}px`;
+      }
+    }
+
+    for (const mine of this.mineMeshes.values()) {
+      const blink = Math.sin(elapsed * 9) > 0;
+      mine.userData.led.material.color.setHex(blink ? 0xff2222 : 0x550000);
+    }
+    for (const bn of this.bananaMeshes.values()) {
+      bn.rotation.y += dt * 1.4;
+      bn.position.y = Math.sin(elapsed * 3.5) * 0.05 + 0.04;
+    }
+
+    if (this.dieSpinning && this.dieMesh) {
+      this.dieTimer -= dt;
+      const rec = this.pawns.get(this.dieTargetPlayerId);
+      if (rec) {
+        this.dieMesh.position.set(rec.pos.x, rec.pos.y + 3.4 + Math.sin(elapsed * 14) * 0.25, rec.pos.z);
+      }
+      this.dieMesh.rotation.x += dt * 14;
+      this.dieMesh.rotation.y += dt * 18;
+      if (this.dieTimer <= 0) {
+        this.dieSpinning = false;
+        this.dieMesh.visible = false;
+      }
+    }
+
+    // Animace lucerny na Hřbitově
+    if (this.graveyardProp?.userData?.lantern) {
+      const { lantern, mist, lampLight } = this.graveyardProp.userData;
+      const pulse = 0.85 + Math.sin(elapsed * 3.8) * 0.22;
+      lantern.scale.setScalar(pulse);
+      lampLight.intensity = 2.0 + Math.sin(elapsed * 4.2) * 0.6;
+      mist.material.opacity = 0.18 + Math.sin(elapsed * 2.1) * 0.08;
+    }
+
+    for (let i = this.fxQueue.length - 1; i >= 0; i--) {
+      const f = this.fxQueue[i];
+      f.t += dt;
+      const p = Math.min(1, f.t / f.dur);
+      if (f.type === "shockwave") {
+        f.mesh.scale.setScalar(1 + p * 26);
+        f.mesh.material.opacity = 1 - p;
+      } else if (f.type === "pulse_fade") {
+        f.mesh.scale.setScalar(1 + p * 0.9);
+        f.mesh.material.opacity = (1 - p) * 0.72;
+      } else if (f.type === "bolt_flash") {
+        f.mesh.visible = p < 0.25 || (p > 0.36 && p < 0.78);
+        if (!f.impacted && p >= 0.48) {
+          f.impacted = true;
+          const hp = f.targetPos.clone().add(new THREE.Vector3(0, 0.9, 0));
+          this.triggerPawnKnockback(f.targetId, 1.3);
+          this.particles.spawnBurst(hp, [0xfef08a, 0x38bdf8, 0xffffff], 32, 13, 1.3);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.9, 0.26, 8, 24),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.94 })
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.copy(hp);
+          this.root.add(ring);
+          this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.5 });
+          this.sm.triggerShake(0.8, 0.42);
+          sfx.playExplosion();
+        }
+      } else if (f.type === "ufo_lift") {
+        f.mesh.rotation.y += dt * 7;
+        const bob = p < 0.45 ? 0 : (p - 0.45) * 14;
+        f.mesh.position.set(f.basePos.x, f.basePos.y + bob, f.basePos.z);
+      } else if (f.type === "pendulum") {
+        // Zrychlený kyvadlový švih obří koule přes oběť!
+        const ease = p < 0.78 ? Math.pow(p / 0.78, 2.2) : 0.78 + (p - 0.78) / 0.22 * 0.22;
+        const angle = THREE.MathUtils.lerp(-1.15, 0.25, Math.min(1, ease));
+        f.mesh.rotation.z = angle;
+        if (!f.impacted && p >= 0.76) {
+          f.impacted = true;
+          const hitPos = f.targetPos.clone().add(new THREE.Vector3(0, 1.0, 0));
+          this.triggerPawnKnockback(f.targetId, 1.35);
+          this.particles.spawnBurst(hitPos, [0xef4444, 0xf97316, 0xfacc15, 0x94a3b8], 34, 13, 1.35);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.9, 0.28, 8, 24),
+            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92 })
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.copy(hitPos);
+          this.root.add(ring);
+          this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.48 });
+          this.sm.triggerShake(0.85, 0.45);
+          sfx.playExplosion();
+        }
+      } else if (f.type === "cactus_charge") {
+        f.mesh.position.set(f.basePos.x, f.basePos.y + p * 2.2, f.basePos.z);
+        f.mesh.rotation.y += dt * 10;
+        const sc = 0.8 + p * 0.85 + Math.sin(p * 32) * 0.14;
+        f.mesh.scale.setScalar(sc);
+        if (p >= 1) {
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(1, 0.32, 8, 32),
+            new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.95 })
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.copy(f.basePos);
+          this.root.add(ring);
+          this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.65 });
+          this.particles.spawnBurst(f.mesh.position.clone(), [0x22c55e, 0xfef08a, 0xf97316], 34, 12, 1.3);
+          for (const tid of f.targetIds) this.triggerPawnKnockback(tid, 1.0);
+          this.sm.triggerShake(0.68, 0.4);
+          sfx.playExplosion();
+        }
+      } else if (f.type === "magnet_pull") {
+        f.mesh.position.set(f.mid.x, f.mid.y + Math.sin(p * Math.PI * 3) * 0.25, f.mid.z);
+        f.mesh.rotation.y += dt * 6;
+        f.sparkT -= dt;
+        if (f.sparkT <= 0) {
+          f.sparkT = 0.12;
+          const sp = f.start.clone().lerp(f.end, p);
+          sp.y += Math.sin(p * Math.PI) * 1.4;
+          this.particles.spawnBurst(sp, [0xfacc15, 0xfef08a], 3, 2.5, 0.55);
+        }
+      } else if (f.type === "eggplant_spin") {
+        f.mesh.position.set(f.basePos.x, f.basePos.y + Math.sin(p * Math.PI) * 2.8 + p * 0.6, f.basePos.z);
+        f.mesh.rotation.x += dt * 16;
+        f.mesh.rotation.y += dt * 19;
+        f.mesh.scale.setScalar(1 + Math.sin(p * Math.PI) * 0.65);
+      } else {
+        f.mesh.position.lerpVectors(f.start, f.end, p);
+        f.mesh.position.y += Math.sin(p * Math.PI) * (f.arcH || 2.8);
+        if (f.orientToPath && p < 0.98) {
+          const pn = Math.min(1, p + 0.04);
+          const next = new THREE.Vector3().lerpVectors(f.start, f.end, pn);
+          next.y += Math.sin(pn * Math.PI) * (f.arcH || 2.8);
+          f.mesh.lookAt(next);
+        }
+        if (f.spin) {
+          f.mesh.rotation.x += dt * 9;
+          f.mesh.rotation.y += dt * 11;
+        }
+      }
+      if (p >= 1) {
+        f.onDone?.();
+        this.root.remove(f.mesh);
+        disposeFxObject(f.mesh);
+        this.fxQueue.splice(i, 1);
+      }
+    }
+
+    const focusTarget = new THREE.Vector3(0, 0.5, 0);
+    for (const [id, rec] of this.pawns.entries()) {
+      rec.pos.lerp(rec.targetPos, 1 - Math.exp(-9 * dt));
+      const dist = rec.pos.distanceTo(rec.targetPos);
+      let hopY = 0;
+      if (rec.hopProgress < 1) {
+        rec.hopProgress = Math.min(1, rec.hopProgress + dt * 3.8);
+        hopY = Math.sin(rec.hopProgress * Math.PI) * 0.9;
+      }
+
+      let kbX = 0;
+      let kbZ = 0;
+      let kbY = 0;
+      let kbSpin = null;
+      if (rec.knockback) {
+        rec.knockback.t += dt;
+        const kp = Math.min(1, rec.knockback.t / rec.knockback.dur);
+        const arc = Math.sin(kp * Math.PI);
+        kbX = rec.knockback.dx * arc;
+        kbZ = rec.knockback.dz * arc;
+        kbY = rec.knockback.height * arc;
+        kbSpin = kp * Math.PI * 2;
+        if (kp >= 1) {
+          rec.knockback = null;
+          if (rec.mesh.userData?.bodyGroup) rec.mesh.userData.bodyGroup.rotation.x = 0;
+        }
+      }
+
+      rec.mesh.position.set(rec.pos.x + kbX, rec.pos.y, rec.pos.z + kbZ);
+
+      if (dist > 0.08 && !rec.knockback) {
+        rec.mesh.rotation.y = Math.atan2(rec.targetPos.x - rec.pos.x, rec.targetPos.z - rec.pos.z);
+      }
+
+      if (rec.mesh.userData.beeGroup?.visible) {
+        rec.mesh.userData.beeGroup.rotation.y += dt * 7.5;
+      }
+      animateCharacterMesh(rec.mesh, dt, elapsed, {
+        speed: dist * 4,
+        ko: rec.ko && !rec.knockback,
+        active: id === this.activePlayerId && !isLobby,
+        hopY: hopY + kbY,
+      });
+      if (kbSpin !== null && rec.mesh.userData?.bodyGroup) {
+        rec.mesh.userData.bodyGroup.rotation.x = kbSpin;
+      }
+
+      if (id === this.activePlayerId) {
+        focusTarget.copy(rec.pos);
+      }
+
+      const proj = this.sm.projectToScreen(rec.pos.x + kbX, rec.pos.y + kbY + 2.25, rec.pos.z + kbZ);
+      if (proj.visible && !isLobby) {
+        rec.labelEl.style.display = "flex";
+        rec.labelEl.style.left = `${proj.x}px`;
+        rec.labelEl.style.top = `${proj.y}px`;
+      } else {
+        rec.labelEl.style.display = "none";
+      }
+    }
+
+    if (!isLobby && this.chest) {
+      this._ensureOverlayBadge();
+      const cp = this.sm.projectToScreen(this.chest.position.x, this.chest.position.y + 2.9, this.chest.position.z);
+      this.chestBadge.style.display = cp.visible ? "block" : "none";
+      this.chestBadge.style.left = `${cp.x}px`;
+      this.chestBadge.style.top = `${cp.y}px`;
+      if (this.graveyardBadge && this.graveyardProp) {
+        const gp = this.sm.projectToScreen(this.graveyardProp.position.x, this.graveyardProp.position.y + 3.1, this.graveyardProp.position.z);
+        this.graveyardBadge.style.display = gp.visible ? "block" : "none";
+        this.graveyardBadge.style.left = `${gp.x}px`;
+        this.graveyardBadge.style.top = `${gp.y}px`;
+      }
+    } else {
+      if (this.chestBadge) this.chestBadge.style.display = "none";
+      if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
+    }
+
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const pop = this.popups[i];
+      pop.age += dt;
+      if (pop.age > 1.25) {
+        pop.el.remove();
+        this.popups.splice(i, 1);
+        continue;
+      }
+      const proj = this.sm.projectToScreen(pop.x, pop.y + pop.age * 1.1, pop.z);
+      pop.el.style.left = `${proj.x}px`;
+      pop.el.style.top = `${proj.y}px`;
+    }
+
+    if (this.fxCameraFocus) {
+      this.fxCameraFocus.timer -= dt;
+      if (this.fxCameraFocus.timer <= 0) {
+        this.fxCameraFocus = null;
+      }
+    }
+
+    if (isLobby) {
+      const a = elapsed * 0.14;
+      this.sm.setCameraTarget(
+        { x: Math.cos(a) * 42, y: 24, z: Math.sin(a) * 42 },
+        { x: 0, y: 1.5, z: 0 },
+        3.0
+      );
+      this.sm.setSunShadowFocus(0, 0, 34);
+    } else if (this.fxCameraFocus) {
+      const ft = this.fxCameraFocus.target;
+      this.sm.setCameraTarget(
+        { x: ft.x * 0.85, y: 15.2, z: ft.z * 0.85 + 14.5 },
+        { x: ft.x, y: ft.y + 0.4, z: ft.z },
+        6.0
+      );
+      this.sm.setSunShadowFocus(ft.x, ft.z, 24);
+    } else if (this.overviewMode) {
+      const aspect = this.sm.width / Math.max(1, this.sm.height);
+      const scale = aspect < 0.85 ? Math.min(1.65, 1.02 / aspect) : 1.0;
+      this.sm.setCameraTarget(
+        { x: 0, y: 48 * scale, z: 38 * scale },
+        { x: 0, y: 0.5, z: 2.0 },
+        4.0
+      );
+      this.sm.setSunShadowFocus(0, 0, 38);
+    } else {
+      this.sm.setCameraTarget(
+        { x: focusTarget.x * 0.82, y: 16.5, z: focusTarget.z * 0.82 + 15.2 },
+        { x: focusTarget.x, y: 0.7, z: focusTarget.z },
+        4.2
+      );
+      this.sm.setSunShadowFocus(focusTarget.x, focusTarget.z, 24);
+    }
+  }
+
+  hideLabels() {
+    for (const rec of this.pawns.values()) {
+      rec.labelEl.style.display = "none";
+    }
+    for (const rec of this.droppedKeyMeshes.values()) {
+      if (rec.badge) rec.badge.style.display = "none";
+    }
+    if (this.chestBadge) this.chestBadge.style.display = "none";
+    if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
+  }
+}

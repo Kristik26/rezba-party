@@ -1,0 +1,33 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$roomCode": {
+        ".read": "$roomCode.matches(/^[A-Z0-9]{4}$/)",
+        ".write": "$roomCode.matches(/^[A-Z0-9]{4}$/)",
+        "meta": {
+          ".validate": "newData.hasChildren(['code', 'hostId', 'status']) && newData.child('code').val() === $roomCode && newData.child('hostId').isString() && newData.child('hostId').val().length <= 40 && newData.child('status').isString()"
+        },
+        "players": {
+          "$playerId": {
+            ".validate": "$playerId.length <= 40 && (!newData.exists() || (newData.child('name').isString() && newData.child('name').val().length <= 24))"
+          }
+        },
+        "settings": {
+          ".validate": "newData.hasChildren(['mode', 'rounds']) && newData.child('rounds').isNumber() && newData.child('rounds').val() >= 1 && newData.child('rounds').val() <= 20"
+        },
+        "actions": {
+          "$actionId": {
+            ".validate": "!newData.exists() || (newData.child('type').isString() && newData.child('type').val().length <= 32)"
+          }
+        },
+        "inputs": {
+          "$playerId": {
+            ".validate": "$playerId.length <= 40"
+          }
+        }
+      }
+    }
+  }
+}

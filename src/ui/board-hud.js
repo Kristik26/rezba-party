@@ -1,0 +1,433 @@
+import { CANNON_COST, GOBLET_COST, ITEMS, MAX_HP, getAvatar } from "../config/constants.js";
+import { renderAvatarPortrait } from "./avatar-portraits.js";
+import { getTile, undirectedTileDist } from "../board/board-map.js";
+import { sfx } from "../audio/sfx.js";
+import { bgm } from "../audio/bgm.js";
+
+function hpToneClass(hp) {
+  if (hp >= 20) return "hp-good";
+  if (hp >= 10) return "hp-mid";
+  return "hp-low";
+}
+
+export class BoardHUD {
+  constructor({ container, modalLayer, onAction, onToggleOverview, onLeaveMatch }) {
+    this.el = container;
+    this.modalLayer = modalLayer;
+    this.onAction = onAction;
+    this.onToggleOverview = onToggleOverview;
+    this.onLeaveMatch = onLeaveMatch;
+    this.overview = false;
+    this._lastStateKey = "";
+  }
+
+  show() {
+    this.el.classList.remove("hidden");
+  }
+
+  hide() {
+    this.el.classList.add("hidden");
+    this._lastStateKey = "";
+  }
+
+  render(state, myId) {
+    if (!state || !state.players) return;
+    const active = state.players[state.activePlayerId];
+    const isMyTurn = state.activePlayerId === myId && active && !active.isBot;
+    const me = state.players[myId];
+
+    const key = JSON.stringify({
+      r: state.round,
+      t: state.totalRounds,
+      wc: state.winCondition,
+      tg: state.targetGoblets,
+      a: state.activePlayerId,
+      ph: state.phase,
+      ch: state.chestTileId,
+      d: state.diceValue,
+      s: state.stepsLeft,
+      iu: state.itemsUsedThisTurn,
+      ov: this.overview,
+      fb: Boolean(state.fastBots),
+      m: sfx.isMuted(),
+      bm: bgm.isMuted(),
+      or: state.orderRolls || {},
+      ord: state.order,
+      dk: Object.keys(state.droppedKeys || {}).length,
+      ps: state.order.map((id) => {
+        const p = state.players[id];
+        return [id, p.hp, p.keys, p.goblets, p.ko, p.shield, p.beeTurns, Boolean(p.frozen), (p.items || []).join(","), p.tileId];
+      }),
+    });
+    if (key === this._lastStateKey) return;
+    this._lastStateKey = key;
+
+    // Pummel Party žebříček (seřazený podle Pohárů -> Klíčů -> HP)
+    const rankedIds = [...state.order].sort((a, b) => {
+      const pa = state.players[a];
+      const pb = state.players[b];
+      return (pb.goblets - pa.goblets) || (pb.keys - pa.keys) || (pb.hp - pa.hp);
+    });
+
+    const maxPips = state.winCondition === "goblets" ? Math.min(7, state.targetGoblets || 3) : 5;
+    const leaderboardHtml = rankedIds
+      .map((id, idx) => {
+        const p = state.players[id];
+        const av = getAvatar(p.avatar);
+        const pips = Array.from({ length: maxPips }, (_, k) => `<i class="gp ${k < p.goblets ? "on" : ""}">🏆</i>`).join("");
+        const status = `${p.shield ? "🛡️" : ""}${p.beeTurns > 0 ? "🐝" : ""}${p.frozen ? "❄️" : ""}`;
+        return `
+          <div class="pp-card ${id === state.activePlayerId ? "active" : ""} ${p.ko ? "ko" : ""}" style="--pc:${av.hex}">
+            <div class="pp-row-top">
+              <span class="pp-name">${p.name}${status ? ` ${status}` : ""}</span>
+              <span class="pp-rank">${idx + 1}.</span>
+            </div>
+            <div class="pp-row-bot">
+              <span class="pp-pips">${pips}</span>
+              <span class="pp-keys">🔑${p.keys}</span>
+              <span class="pp-hp ${hpToneClass(p.hp)}">${p.hp}</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    // Turn Order čtverečky vpravo nahoře
+    const orderDots = state.order
+      .map((id) => {
+        const av = getAvatar(state.players[id].avatar);
+        return `<span class="to-dot ${id === state.activePlayerId ? "on" : ""}" style="background:${av.hex}" title="${state.players[id].name}"></span>`;
+      })
+      .join("");
+
+    const turnBadge = state.winCondition === "goblets"
+      ? `Kolo ${state.round} • Cíl ${state.targetGoblets} 🏆`
+      : `Kolo ${state.round} / ${state.totalRounds}`;
+
+    // Spodní část HUD
+    let bottomHtml = "";
+    if (state.phase === "order_roll") {
+      const rolls = state.orderRolls || {};
+      const myRolled = rolls[myId] !== undefined;
+      const pills = state.order
+        .map((id) => {
+          const pl = state.players[id];
+          const rv = rolls[id];
+          return `<span class="order-roll-pill">${getAvatar(pl.avatar).emoji} ${pl.name}: <b>${rv !== undefined ? rv : "…"}</b></span>`;
+        })
+        .join("");
+      bottomHtml = `
+        <div class="order-roll-box">
+          <div class="turn-banner-chip">🎲 Úvodní hod o pořadí tahů!</div>
+          <div class="order-roll-list">${pills}</div>
+          ${!myRolled
+            ? `<button id="btn-order-roll" class="btn btn-gold btn-block" type="button">🎲 HODIT O POŘADÍ</button>`
+            : `<div class="hint-line">Čekám na ostatní hráče...</div>`}
+        </div>
+      `;
+    } else if (isMyTurn && state.phase === "pre_roll") {
+      // Spodní hotbar inventáře ve stylu Pummel Party!
+      const counts = new Map();
+      for (const itemId of me?.items || []) counts.set(itemId, (counts.get(itemId) || 0) + 1);
+      const canUse = (state.itemsUsedThisTurn || 0) < 1;
+      const hotbarSlots = Array.from(counts.entries())
+        .map(([itemId, cnt]) => {
+          const def = ITEMS[itemId];
+          if (!def) return "";
+          return `
+            <button class="hotbar-slot" data-hot-item="${itemId}" type="button" ${canUse ? "" : "disabled"} title="${def.name}: ${def.desc}">
+              <span class="hb-ico">${def.icon}</span>
+              ${cnt > 1 ? `<span class="hb-cnt">${cnt}</span>` : ""}
+            </button>`;
+        })
+        .join("");
+
+      bottomHtml = `
+        ${hotbarSlots ? `<div class="item-hotbar">${hotbarSlots}</div>` : ""}
+        <div class="board-actions">
+          <button id="btn-board-items" class="btn btn-cyan" type="button" ${canUse && (me?.items?.length || 0) > 0 ? "" : "disabled"} style="flex:0.62;">🎒 (${me?.items?.length || 0})</button>
+          <button id="btn-board-roll" class="btn btn-gold" type="button">🎲 HODIT KOSTKOU</button>
+        </div>
+      `;
+    } else if (isMyTurn && state.phase === "reaper_choice") {
+      bottomHtml = `
+        <div class="reaper-dialog">
+          <div class="reaper-head">
+            <div class="reaper-portrait">💀</div>
+            <div>
+              <div class="reaper-name">Smrtka</div>
+              <div class="reaper-text">Toto políčko je nyní tvé! Co mám krást vetřelcům?</div>
+            </div>
+          </div>
+          <div class="board-actions">
+            <button id="btn-reaper-blood" class="btn btn-primary" type="button">🩸 Krev (-6 HP)</button>
+            <button id="btn-reaper-keys" class="btn btn-gold" type="button">🔑 Klíče (-6 🔑)</button>
+          </div>
+        </div>
+      `;
+    } else if (isMyTurn && state.phase === "branch_choice") {
+      const cur = getTile(me.tileId);
+      const labels = cur.branchLabels || ["Cesta A", "Cesta B"];
+      bottomHtml = `
+        <div class="turn-banner-chip">🧭 Křižovatka! Zbývá ${state.stepsLeft} kroků</div>
+        <div class="branch-overlay">
+          ${cur.next.map((nid, idx) => `<button class="btn btn-cyan" data-branch="${nid}" type="button">${labels[idx] || "Cesta"}</button>`).join("")}
+        </div>
+      `;
+    } else if (isMyTurn && state.phase === "chest_prompt") {
+      bottomHtml = `
+        <div class="chest-dialog">
+          <div class="reaper-head">
+            <div class="chest-portrait">🏆</div>
+            <div>
+              <div class="reaper-name" style="color:#fde047;">Truhla s pohárem!</div>
+              <div class="reaper-text">Máš ${me.keys} 🔑 • Cena ${GOBLET_COST} 🔑${state.stepsLeft > 0 ? ` • Zbývá ${state.stepsLeft} kroků` : ""}</div>
+            </div>
+          </div>
+          <div class="board-actions">
+            <button id="btn-chest-skip" class="btn btn-ghost" type="button">Přeskočit</button>
+            <button id="btn-chest-buy" class="btn btn-gold" type="button">🏆 Koupit pohár (-${GOBLET_COST} 🔑)</button>
+          </div>
+        </div>
+      `;
+    } else if (state.phase === "chest_locked") {
+      bottomHtml = `<div class="turn-banner-chip">🔒 Truhla s pohárem — potřebuješ ${GOBLET_COST} 🔑 (máš ${active?.keys ?? 0} 🔑)</div>`;
+    } else if (isMyTurn && state.phase === "cannon_prompt") {
+      bottomHtml = `
+        <div class="turn-banner-chip">🚀 Pirátské dělo — přelet na druhou stranu ostrova?</div>
+        <div class="board-actions">
+          <button id="btn-cannon-skip" class="btn btn-ghost" type="button">Zůstat</button>
+          <button id="btn-cannon-fire" class="btn btn-cyan" type="button">🚀 Vystřelit (-${CANNON_COST} 🔑)</button>
+        </div>
+      `;
+    } else if (state.phase === "moving" && state.diceValue) {
+      bottomHtml = `<div class="dice-readout">${state.stepsLeft}</div>`;
+    } else if (active) {
+      bottomHtml = `<div class="turn-banner-chip">${active.isBot ? "🤖" : "⏳"} Hraje: ${active.name}</div>`;
+    }
+
+    this.el.innerHTML = `
+      <div class="pp-hud-top">
+        <div class="pp-leaderboard">${leaderboardHtml}</div>
+        <div class="pp-top-right">
+          <div class="hud-pill pp-turn-pill">${turnBadge}</div>
+          <div class="pp-order-strip" title="Pořadí tahů">${orderDots}</div>
+          <div class="pp-icon-row">
+            <button id="btn-board-speed" class="hud-icon-btn" type="button" title="Zrychlit tahy botů (1× / 2×)" style="${state.fastBots ? "border-color:#facc15;color:#fde047;font-size:11px;font-weight:900;" : "font-size:11px;font-weight:900;"}">${state.fastBots ? "⚡2×" : "⚡1×"}</button>
+            <button id="btn-board-map" class="hud-icon-btn" type="button" title="Přehled mapy">${this.overview ? "🔎" : "🗺️"}</button>
+            <button id="btn-board-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
+            <button id="btn-board-mute" class="hud-icon-btn" type="button" title="Zvuk">${sfx.isMuted() ? "🔇" : "🔊"}</button>
+            <button id="btn-board-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
+          </div>
+        </div>
+      </div>
+      <div class="hud-bottom">${bottomHtml}</div>
+    `;
+
+    this.el.querySelector("#btn-board-music")?.addEventListener("click", () => {
+      bgm.toggleMute();
+      this._lastStateKey = "";
+      this.render(state, myId);
+    });
+    this.el.querySelector("#btn-board-mute")?.addEventListener("click", () => {
+      sfx.toggleMute();
+      this._lastStateKey = "";
+      this.render(state, myId);
+    });
+    this.el.querySelector("#btn-board-speed")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onAction({ type: "toggle_fast_bots" });
+    });
+    this.el.querySelector("#btn-board-exit")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onLeaveMatch?.();
+    });
+    this.el.querySelector("#btn-board-map")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.overview = !this.overview;
+      this.onToggleOverview?.(this.overview);
+      this._lastStateKey = "";
+      this.render(state, myId);
+    });
+    this.el.querySelector("#btn-order-roll")?.addEventListener("click", () => {
+      sfx.playDiceTick();
+      this.onAction({ type: "roll_order" });
+    });
+    this.el.querySelector("#btn-board-roll")?.addEventListener("click", () => {
+      sfx.playDiceTick();
+      this.onAction({ type: "roll" });
+    });
+    this.el.querySelector("#btn-board-items")?.addEventListener("click", () => {
+      sfx.playClick();
+      this._openItemsModal(state, myId);
+    });
+    this.el.querySelectorAll("[data-hot-item]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sfx.playClick();
+        this._triggerItemFlow(state, myId, btn.dataset.hotItem);
+      });
+    });
+    this.el.querySelector("#btn-reaper-blood")?.addEventListener("click", () => {
+      sfx.playHit();
+      this.onAction({ type: "reaper_decision", mode: "blood" });
+    });
+    this.el.querySelector("#btn-reaper-keys")?.addEventListener("click", () => {
+      sfx.playCoin();
+      this.onAction({ type: "reaper_decision", mode: "keys" });
+    });
+    this.el.querySelectorAll("[data-branch]").forEach((b) => {
+      b.addEventListener("click", () => {
+        sfx.playClick();
+        this.onAction({ type: "choose_branch", nextTileId: Number(b.dataset.branch) });
+      });
+    });
+    this.el.querySelector("#btn-chest-buy")?.addEventListener("click", () => {
+      sfx.playGoblet();
+      this.onAction({ type: "chest_decision", buy: true });
+    });
+    this.el.querySelector("#btn-chest-skip")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onAction({ type: "chest_decision", buy: false });
+    });
+    this.el.querySelector("#btn-cannon-fire")?.addEventListener("click", () => {
+      sfx.playExplosion();
+      this.onAction({ type: "cannon_decision", use: true });
+    });
+    this.el.querySelector("#btn-cannon-skip")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onAction({ type: "cannon_decision", use: false });
+    });
+  }
+
+  _triggerItemFlow(state, myId, itemId) {
+    const def = ITEMS[itemId];
+    if (!def) return;
+    if (def.needsTarget) {
+      this._openTargetModal(state, myId, itemId);
+    } else if (def.needsDiceChoice) {
+      this._openDiceChoiceModal(itemId);
+    } else {
+      this.modalLayer.classList.add("hidden");
+      this.modalLayer.innerHTML = "";
+      this.onAction({ type: "use_item", itemId });
+    }
+  }
+
+  _openDiceChoiceModal(itemId) {
+    this.modalLayer.classList.remove("hidden");
+    const btns = [1, 2, 3, 4, 5, 6, 7, 8]
+      .map((n) => `<button class="btn btn-gold" data-dice="${n}" type="button" style="font-size:20px;">${n}</button>`)
+      .join("");
+    this.modalLayer.innerHTML = `
+      <div class="modal-card">
+        <h3 class="modal-title">🎯 Speciální kostka — vyber číslo</h3>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0;">${btns}</div>
+        <button id="dc-cancel" class="btn btn-ghost btn-block" type="button">Zrušit</button>
+      </div>
+    `;
+    const close = () => { this.modalLayer.classList.add("hidden"); this.modalLayer.innerHTML = ""; };
+    this.modalLayer.querySelector("#dc-cancel").addEventListener("click", close);
+    this.modalLayer.querySelectorAll("[data-dice]").forEach((b) => {
+      b.addEventListener("click", () => {
+        sfx.playDiceTick();
+        const diceChoice = Number(b.dataset.dice);
+        close();
+        this.onAction({ type: "use_item", itemId, diceChoice });
+      });
+    });
+  }
+
+  _openItemsModal(state, myId) {
+    const me = state.players[myId];
+    const items = me?.items || [];
+    if (!me || items.length === 0) return;
+
+    const listHtml = items
+      .map((itemId, idx) => {
+        const def = ITEMS[itemId];
+        if (!def) return "";
+        return `
+          <button class="item-btn" data-idx="${idx}" data-item="${itemId}" type="button">
+            <span class="i-ico">${def.icon}</span>
+            <div>
+              <div class="i-name">${def.name}</div>
+              <div class="i-desc">${def.desc}</div>
+            </div>
+          </button>`;
+      })
+      .join("");
+
+    this.modalLayer.classList.remove("hidden");
+    this.modalLayer.innerHTML = `
+      <div class="modal-card">
+        <h3 class="modal-title">🎒 Tvé předměty (${items.length}/6)</h3>
+        <div class="item-grid">${listHtml}</div>
+        <button id="item-cancel" class="btn btn-ghost btn-block" type="button">Zavřít</button>
+      </div>
+    `;
+
+    const close = () => { this.modalLayer.classList.add("hidden"); this.modalLayer.innerHTML = ""; };
+    this.modalLayer.querySelector("#item-cancel").addEventListener("click", close);
+    this.modalLayer.querySelectorAll(".item-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._triggerItemFlow(state, myId, btn.dataset.item);
+      });
+    });
+  }
+
+  _openTargetModal(state, myId, itemId) {
+    const def = ITEMS[itemId];
+    const me = state.players[myId];
+    const rivals = state.order.map((id) => state.players[id]).filter((p) => p && p.id !== myId && !p.ko);
+    if (rivals.length === 0 || !me) {
+      this.modalLayer.classList.add("hidden");
+      return;
+    }
+
+    let rangeLabel = def.maxRange
+      ? `📍 Dosah: max. ${def.maxRange} políčka`
+      : `🌍 Dosah: Celá mapa`;
+    if (def.splashRadius > 0) rangeLabel += ` • 💥 Plošně (+${def.splashRadius} pol.)`;
+    else if (def.splashRadius === 0) rangeLabel += ` • 🎯 Jen 1 cíl`;
+
+    const rows = rivals
+      .map((p) => {
+        const av = getAvatar(p.avatar);
+        const dist = undirectedTileDist(me.tileId, p.tileId);
+        const inRange = !def.maxRange || dist <= def.maxRange;
+        const extra = (inRange && def.splashRadius > 0)
+          ? rivals.filter((o) => o.id !== p.id && undirectedTileDist(p.tileId, o.tileId) <= def.splashRadius).length
+          : 0;
+        const extraBadge = extra > 0 ? ` <span style="font-size:11px;color:#fb923c;font-weight:900;">+${extra} další poblíž!</span>` : "";
+        return `
+          <button class="item-btn" data-target="${p.id}" type="button" ${inRange ? "" : "disabled"} style="${inRange ? "" : "opacity:0.45;cursor:not-allowed;"}">
+            ${renderAvatarPortrait(p.avatar, 34)}
+            <div style="flex:1;">
+              <div class="i-name">${p.name} <span style="font-size:11px;color:${inRange ? "#86efac" : "#fca5a5"};">(${dist} pol.)</span>${extraBadge}</div>
+              <div class="i-desc">${inRange ? `❤️ ${p.hp} HP • 🔑 ${p.keys} • 🏆 ${p.goblets}` : `Mimo dosah — max. ${def.maxRange} pol.`}</div>
+            </div>
+          </button>`;
+      })
+      .join("");
+
+    this.modalLayer.classList.remove("hidden");
+    this.modalLayer.innerHTML = `
+      <div class="modal-card">
+        <h3 class="modal-title">${def.icon} ${def.name}</h3>
+        <div style="font-size:12px;font-weight:900;color:${def.maxRange ? "#fde047" : "#67e8f9"};margin-bottom:8px;">${rangeLabel}</div>
+        <div class="item-grid">${rows}</div>
+        <button id="tgt-cancel" class="btn btn-ghost btn-block" type="button">Zpět</button>
+      </div>
+    `;
+
+    const close = () => { this.modalLayer.classList.add("hidden"); this.modalLayer.innerHTML = ""; };
+    this.modalLayer.querySelector("#tgt-cancel").addEventListener("click", close);
+    this.modalLayer.querySelectorAll("[data-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sfx.playClick();
+        const targetId = btn.dataset.target;
+        close();
+        this.onAction({ type: "use_item", itemId, targetId });
+      });
+    });
+  }
+}
