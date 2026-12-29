@@ -1137,9 +1137,9 @@ export class BoardController {
     if (!p.ko) {
       const tile = getTile(p.tileId);
       if (tile.type === "keys") {
-        p.keys += 6;
-        this._fx({ type: "popup", playerId: p.id, text: "+6 🔑", color: "#fde047" });
-        this._setBanner(`🔑 +6 klíčů`, `${p.name} našel klíče.`);
+        p.keys += 5;
+        this._fx({ type: "popup", playerId: p.id, text: "+5 🔑", color: "#fde047" });
+        this._setBanner(`🔑 +5 klíčů`, `${p.name} našel klíče.`);
       } else if (tile.type === "pain") {
         this._fx({ type: "explosion", playerId: p.id });
         this._dealDamage(p, 6, null);

@@ -5,7 +5,7 @@ export const GOBLET_COST = 40;
 export const CANNON_COST = 8;
 export const MAX_PLAYERS = 8;
 export const MAX_INVENTORY = 6;
-export const MINIGAME_REWARDS = [15, 10, 6, 3, 2, 2, 1, 1];
+export const MINIGAME_REWARDS = [12, 8, 5, 3, 2, 2, 1, 1];
 
 export const AVATARS = [
   { id: "olive_bun", name: "Drdol", emoji: "👓", color: 0x22c55e, hex: "#22c55e" },

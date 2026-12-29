@@ -14,7 +14,7 @@
  */
 export const TILE_TYPES = {
   start:     { label: "Start",        color: 0xf8fafc, rim: 0x0284c7, emoji: "🚩" },
-  keys:      { label: "+6 klíčů",     color: 0xfde047, rim: 0xb45309, emoji: "🔑" },
+  keys:      { label: "+5 klíčů",     color: 0xfde047, rim: 0xb45309, emoji: "🔑" },
   pain:      { label: "-6 HP",        color: 0xef4444, rim: 0x7f1d1d, emoji: "☠️" },
   item:      { label: "Předmět",      color: 0xa855f7, rim: 0x581c87, emoji: "🎁" },
   chaos:     { label: "Chaos!",       color: 0xf97316, rim: 0x9a3412, emoji: "🌋" },
