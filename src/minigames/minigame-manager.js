@@ -101,11 +101,20 @@ export class MinigameManager {
     this._myId = null;
     this._isHost = false;
     this._scoresHidden = false;
+    this._menuOpen = false;
     this._lastHudMode = "";
     this._lastScores = [];
     this._lastPromptHtml = "";
     this._lastScoresHtml = "";
     this._lastCountdownHtml = "";
+
+    this._onDocPointerDown = (e) => {
+      if (!this._menuOpen) return;
+      if (e.target?.closest?.("#minigame-hud .pp-more-wrap")) return;
+      this._menuOpen = false;
+      this._syncMenuVisibility();
+    };
+    document.addEventListener("pointerdown", this._onDocPointerDown);
 
     // Delegované kliknutí na HUD — tlačítka nikdy nezmizí pod prstem při aktualizaci skóre!
     this.hudEl?.addEventListener("click", async (e) => {
@@ -115,20 +124,61 @@ export class MinigameManager {
         this.toggleIntroReady();
       } else if (btn.id === "mg-intro-exit" || btn.id === "btn-mg-exit") {
         sfx.playClick();
+        this._menuOpen = false;
+        this._syncMenuVisibility();
         this.onLeaveMatch?.();
       } else if (btn.id === "btn-mg-scores") {
         sfx.playClick();
         this._scoresHidden = !this._scoresHidden;
         this._syncScoresVisibility();
+      } else if (btn.id === "btn-mg-more") {
+        e.stopPropagation();
+        sfx.playClick();
+        this._menuOpen = !this._menuOpen;
+        this._syncMenuVisibility();
       } else if (btn.id === "btn-mg-music") {
         bgm.toggleMute();
-        btn.textContent = bgm.isMuted() ? "🔇" : "🎵";
-        btn.title = bgm.isMuted() ? "Zapnout hudbu" : "Ztlumit hudbu";
+        this._syncMenuVisibility();
+      } else if (btn.id === "btn-mg-mute") {
+        sfx.toggleMute();
+        this._syncMenuVisibility();
       } else if (btn.id === "btn-mg-fs") {
         await toggleFullscreen();
         btn.textContent = isFullscreen() ? "🗗" : "⛶";
       }
     });
+  }
+
+  _syncMenuVisibility() {
+    const moreBtn = this.hudEl?.querySelector("#btn-mg-more");
+    const menuEl = this.hudEl?.querySelector(".pp-more-menu");
+    if (moreBtn) {
+      moreBtn.classList.toggle("open", this._menuOpen);
+      moreBtn.setAttribute("aria-expanded", this._menuOpen ? "true" : "false");
+    }
+    if (menuEl) {
+      menuEl.classList.toggle("hidden", !this._menuOpen);
+    }
+    const musicBtn = this.hudEl?.querySelector("#btn-mg-music");
+    if (musicBtn) {
+      const muted = bgm.isMuted();
+      musicBtn.classList.toggle("is-off", muted);
+      musicBtn.classList.toggle("is-on", !muted);
+      const ico = musicBtn.querySelector(".pm-ico");
+      const val = musicBtn.querySelector(".pm-val");
+      if (ico) ico.textContent = muted ? "🔇" : "🎵";
+      if (val) val.textContent = muted ? "VYP" : "ZAP";
+    }
+    const muteBtn = this.hudEl?.querySelector("#btn-mg-mute");
+    if (muteBtn) {
+      const muted = sfx.isMuted();
+      muteBtn.classList.toggle("is-off", muted);
+      muteBtn.classList.toggle("is-on", !muted);
+      const ico = muteBtn.querySelector(".pm-ico");
+      const val = muteBtn.querySelector(".pm-val");
+      if (ico) ico.textContent = muted ? "🔇" : "🔊";
+      if (val) val.textContent = muted ? "VYP" : "ZAP";
+    }
   }
 
   _syncScoresVisibility() {
@@ -168,6 +218,7 @@ export class MinigameManager {
     this.promptHtml = "";
     this.inputs = {};
     this._scoresHidden = false;
+    this._menuOpen = false;
     this._lastHudKey = "";
     this._lastHudMode = "";
     this._lastScores = [];
@@ -270,6 +321,7 @@ export class MinigameManager {
     this.active = null;
     this.arenaDecor = null;
     this.phase = "idle";
+    this._menuOpen = false;
     this.input.setMode("none");
     this.input.onReflexTap = null;
     this.hudEl.classList.add("hidden");
@@ -493,16 +545,34 @@ export class MinigameManager {
       this.hudEl.innerHTML = `
         <div class="mg-top">
           <div class="mg-bar">
-            <div class="hud-pill">${this.meta.icon} ${this.meta.name}</div>
-            <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
+            <div class="hud-pill mg-title-pill">${this.meta.icon} ${this.meta.name}</div>
+            <div id="mg-prompt-slot"></div>
+            <div class="mg-controls">
               <div class="mg-timer ${urgent ? "urgent" : ""}">${timerLabel}</div>
               <button id="btn-mg-scores" class="hud-icon-btn" type="button" title="Skrýt / zobrazit skóre hráčů" style="${this._scoresHidden ? "opacity:0.65;" : "border-color:rgba(250,204,21,0.6);"}">${this._scoresHidden ? "👁️" : "📊"}</button>
-              <button id="btn-mg-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
               ${canFullscreen() ? `<button id="btn-mg-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
-              <button id="btn-mg-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
+              <div class="pp-more-wrap">
+                <button id="btn-mg-more" class="hud-icon-btn pp-more-btn ${this._menuOpen ? "open" : ""}" type="button" title="Další možnosti" aria-expanded="${this._menuOpen ? "true" : "false"}">⋮</button>
+                <div class="pp-more-menu ${this._menuOpen ? "" : "hidden"}" role="menu">
+                  <button id="btn-mg-music" class="pp-more-item ${bgm.isMuted() ? "is-off" : "is-on"}" type="button" role="menuitem">
+                    <span class="pm-ico">${bgm.isMuted() ? "🔇" : "🎵"}</span>
+                    <span class="pm-lbl">Hudba</span>
+                    <span class="pm-val">${bgm.isMuted() ? "VYP" : "ZAP"}</span>
+                  </button>
+                  <button id="btn-mg-mute" class="pp-more-item ${sfx.isMuted() ? "is-off" : "is-on"}" type="button" role="menuitem">
+                    <span class="pm-ico">${sfx.isMuted() ? "🔇" : "🔊"}</span>
+                    <span class="pm-lbl">Zvuky</span>
+                    <span class="pm-val">${sfx.isMuted() ? "VYP" : "ZAP"}</span>
+                  </button>
+                  <div class="pp-more-sep"></div>
+                  <button id="btn-mg-exit" class="pp-more-item danger" type="button" role="menuitem">
+                    <span class="pm-ico">🏠</span>
+                    <span class="pm-lbl">Do menu</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-          <div id="mg-prompt-slot"></div>
           <div class="mg-scores hidden"></div>
         </div>
         <div id="mg-countdown-slot"></div>

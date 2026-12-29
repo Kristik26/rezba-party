@@ -22,7 +22,18 @@ export class BoardHUD {
     this.overview = false;
     this.freeCam = false;
     this.lbCollapsed = typeof window !== "undefined" && window.innerHeight <= 520;
+    this.menuOpen = false;
+    this._lastState = null;
+    this._lastMyId = null;
     this._lastStateKey = "";
+    this._onDocPointerDown = (e) => {
+      if (!this.menuOpen) return;
+      if (e.target?.closest?.("#board-hud .pp-more-wrap")) return;
+      this.menuOpen = false;
+      this._lastStateKey = "";
+      if (this._lastState) this.render(this._lastState, this._lastMyId);
+    };
+    document.addEventListener("pointerdown", this._onDocPointerDown);
   }
 
   setCameraMode({ freeCam, overview }) {
@@ -37,11 +48,14 @@ export class BoardHUD {
 
   hide() {
     this.el.classList.add("hidden");
+    this.menuOpen = false;
     this._lastStateKey = "";
   }
 
   render(state, myId) {
     if (!state || !state.players) return;
+    this._lastState = state;
+    this._lastMyId = myId;
     const active = state.players[state.activePlayerId];
     const isMyTurn = state.activePlayerId === myId && active && !active.isBot;
     const me = state.players[myId];
@@ -60,6 +74,7 @@ export class BoardHUD {
       ov: this.overview,
       fc: this.freeCam,
       lc: this.lbCollapsed,
+      mo: this.menuOpen,
       fb: Boolean(state.fastBots),
       bj: state.bejr ? `${state.bejr.active ? 1 : 0}:${state.bejr.state}:${state.bejr.roll || ""}:${state.bejr.targetId || ""}` : "",
       m: sfx.isMuted(),
@@ -235,12 +250,35 @@ export class BoardHUD {
           <div class="hud-pill pp-turn-pill">${turnBadge}</div>
           <div class="pp-order-strip" title="Pořadí tahů">${orderDots}</div>
           <div class="pp-icon-row">
-            <button id="btn-board-speed" class="hud-icon-btn" type="button" title="Zrychlit tahy botů (1× / 2×)" style="${state.fastBots ? "border-color:#facc15;color:#fde047;font-size:11px;font-weight:900;" : "font-size:11px;font-weight:900;"}">${state.fastBots ? "⚡2×" : "⚡1×"}</button>
             <button id="btn-board-map" class="hud-icon-btn" type="button" title="Přehled mapy">${this.overview ? "🔎" : "🗺️"}</button>
-            <button id="btn-board-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
-            <button id="btn-board-mute" class="hud-icon-btn" type="button" title="Zvuk">${sfx.isMuted() ? "🔇" : "🔊"}</button>
             ${canFullscreen() ? `<button id="btn-board-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
-            <button id="btn-board-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
+            <div class="pp-more-wrap">
+              <button id="btn-board-more" class="hud-icon-btn pp-more-btn ${this.menuOpen ? "open" : ""}" type="button" title="Další možnosti" aria-expanded="${this.menuOpen ? "true" : "false"}">⋮</button>
+              ${this.menuOpen ? `
+                <div class="pp-more-menu" role="menu">
+                  <button id="btn-board-speed" class="pp-more-item ${state.fastBots ? "is-on" : ""}" type="button" role="menuitem">
+                    <span class="pm-ico">⚡</span>
+                    <span class="pm-lbl">Rychlost botů</span>
+                    <span class="pm-val">${state.fastBots ? "2×" : "1×"}</span>
+                  </button>
+                  <button id="btn-board-music" class="pp-more-item ${bgm.isMuted() ? "is-off" : "is-on"}" type="button" role="menuitem">
+                    <span class="pm-ico">${bgm.isMuted() ? "🔇" : "🎵"}</span>
+                    <span class="pm-lbl">Hudba</span>
+                    <span class="pm-val">${bgm.isMuted() ? "VYP" : "ZAP"}</span>
+                  </button>
+                  <button id="btn-board-mute" class="pp-more-item ${sfx.isMuted() ? "is-off" : "is-on"}" type="button" role="menuitem">
+                    <span class="pm-ico">${sfx.isMuted() ? "🔇" : "🔊"}</span>
+                    <span class="pm-lbl">Zvuky</span>
+                    <span class="pm-val">${sfx.isMuted() ? "VYP" : "ZAP"}</span>
+                  </button>
+                  <div class="pp-more-sep"></div>
+                  <button id="btn-board-exit" class="pp-more-item danger" type="button" role="menuitem">
+                    <span class="pm-ico">🏠</span>
+                    <span class="pm-lbl">Do menu</span>
+                  </button>
+                </div>
+              ` : ""}
+            </div>
           </div>
           <div class="pp-cam-bar" title="Ovládání kamery (táhni mapu prstem/myší)">
             <button id="btn-cam-in" class="hud-icon-btn cam-btn" type="button" title="Přiblížit">＋</button>
@@ -261,6 +299,13 @@ export class BoardHUD {
     this.el.querySelector("#btn-lb-toggle")?.addEventListener("click", () => {
       sfx.playClick();
       this.lbCollapsed = !this.lbCollapsed;
+      this._lastStateKey = "";
+      this.render(state, myId);
+    });
+    this.el.querySelector("#btn-board-more")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      sfx.playClick();
+      this.menuOpen = !this.menuOpen;
       this._lastStateKey = "";
       this.render(state, myId);
     });
@@ -285,6 +330,9 @@ export class BoardHUD {
     });
     this.el.querySelector("#btn-board-exit")?.addEventListener("click", () => {
       sfx.playClick();
+      this.menuOpen = false;
+      this._lastStateKey = "";
+      this.render(state, myId);
       this.onLeaveMatch?.();
     });
     this.el.querySelector("#btn-board-map")?.addEventListener("click", () => {
