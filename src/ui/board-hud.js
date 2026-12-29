@@ -21,6 +21,7 @@ export class BoardHUD {
     this.onLeaveMatch = onLeaveMatch;
     this.overview = false;
     this.freeCam = false;
+    this.lbCollapsed = false;
     this._lastStateKey = "";
   }
 
@@ -58,6 +59,7 @@ export class BoardHUD {
       iu: state.itemsUsedThisTurn,
       ov: this.overview,
       fc: this.freeCam,
+      lc: this.lbCollapsed,
       fb: Boolean(state.fastBots),
       bj: state.bejr ? `${state.bejr.active ? 1 : 0}:${state.bejr.state}:${state.bejr.roll || ""}:${state.bejr.targetId || ""}` : "",
       m: sfx.isMuted(),
@@ -216,9 +218,19 @@ export class BoardHUD {
       bottomHtml = `<div class="turn-banner-chip">${active.isBot ? "🤖" : "⏳"} Hraje: ${active.name}</div>`;
     }
 
+    const prevLbScroll = this.el.querySelector(".pp-leaderboard")?.scrollTop || 0;
+    const prevOrderScroll = this.el.querySelector(".order-roll-list")?.scrollTop || 0;
+
+    const lbToggleText = this.lbCollapsed && me
+      ? `${me.name} • 🏆${me.goblets} • 🔑${me.keys} • ${me.hp} HP | 👥${state.order.length} ▼`
+      : `👥 Hráči (${state.order.length}) • Skrýt ▲`;
+
     this.el.innerHTML = `
       <div class="pp-hud-top">
-        <div class="pp-leaderboard">${leaderboardHtml}</div>
+        <div class="pp-lb-wrap">
+          <button id="btn-lb-toggle" class="pp-lb-toggle ${this.lbCollapsed ? "collapsed" : ""}" type="button" title="Skrýt / zobrazit seznam hráčů">${lbToggleText}</button>
+          ${this.lbCollapsed ? "" : `<div class="pp-leaderboard">${leaderboardHtml}</div>`}
+        </div>
         <div class="pp-top-right">
           <div class="hud-pill pp-turn-pill">${turnBadge}</div>
           <div class="pp-order-strip" title="Pořadí tahů">${orderDots}</div>
@@ -241,6 +253,17 @@ export class BoardHUD {
       <div class="hud-bottom">${bottomHtml}</div>
     `;
 
+    const lbEl = this.el.querySelector(".pp-leaderboard");
+    if (lbEl && prevLbScroll > 0) lbEl.scrollTop = prevLbScroll;
+    const orEl = this.el.querySelector(".order-roll-list");
+    if (orEl && prevOrderScroll > 0) orEl.scrollTop = prevOrderScroll;
+
+    this.el.querySelector("#btn-lb-toggle")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.lbCollapsed = !this.lbCollapsed;
+      this._lastStateKey = "";
+      this.render(state, myId);
+    });
     this.el.querySelector("#btn-board-music")?.addEventListener("click", () => {
       bgm.toggleMute();
       this._lastStateKey = "";

@@ -100,6 +100,7 @@ export class MinigameManager {
     this._goFlashLeft = 0;
     this._myId = null;
     this._isHost = false;
+    this._scoresHidden = false;
   }
 
   start(mgId, playersMap, { isHost, myId, round = 1, totalRounds = 5 }) {
@@ -125,6 +126,7 @@ export class MinigameManager {
     this._goFlashLeft = 0;
     this.promptHtml = "";
     this.inputs = {};
+    this._scoresHidden = false;
     this._lastHudKey = "";
 
     this.sm.clearMinigame();
@@ -431,9 +433,11 @@ export class MinigameManager {
       })
       .join("");
 
-    const key = `${this.phase}|${countNum}|${goFlag}|${timerSec}|${urgent}|${bgm.isMuted()}|${scoreChips}|${this.promptHtml}`;
+    const key = `${this.phase}|${countNum}|${goFlag}|${timerSec}|${urgent}|${bgm.isMuted()}|${this._scoresHidden}|${scoreChips}|${this.promptHtml}`;
     if (key === this._lastHudKey) return;
     this._lastHudKey = key;
+
+    const prevScoreScroll = this.hudEl.querySelector(".mg-scores")?.scrollLeft || 0;
 
     const countdownHtml = countNum > 0
       ? `<div class="mg-countdown-banner"><div class="mg-countdown-num c-${countNum}">${countNum}</div></div>`
@@ -447,16 +451,25 @@ export class MinigameManager {
           <div class="hud-pill">${this.meta.icon} ${this.meta.name}</div>
           <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
             <div class="mg-timer ${urgent ? "urgent" : ""}">${timerLabel}</div>
+            ${scoreChips ? `<button id="btn-mg-scores" class="hud-icon-btn" type="button" title="Skrýt / zobrazit skóre hráčů" style="${this._scoresHidden ? "opacity:0.65;" : "border-color:rgba(250,204,21,0.6);"}">${this._scoresHidden ? "👁️" : "📊"}</button>` : ""}
             <button id="btn-mg-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
             ${canFullscreen() ? `<button id="btn-mg-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
             <button id="btn-mg-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
           </div>
         </div>
         ${this.promptHtml || ""}
-        ${scoreChips ? `<div class="mg-scores">${scoreChips}</div>` : ""}
+        ${scoreChips && !this._scoresHidden ? `<div class="mg-scores">${scoreChips}</div>` : ""}
       </div>
       ${countdownHtml}
     `;
+    const scEl = this.hudEl.querySelector(".mg-scores");
+    if (scEl && prevScoreScroll > 0) scEl.scrollLeft = prevScoreScroll;
+    this.hudEl.querySelector("#btn-mg-scores")?.addEventListener("click", () => {
+      sfx.playClick();
+      this._scoresHidden = !this._scoresHidden;
+      this._lastHudKey = "";
+      this._renderHud(null, null, scores);
+    });
     this.hudEl.querySelector("#btn-mg-music")?.addEventListener("click", () => {
       bgm.toggleMute();
       this._lastHudKey = "";

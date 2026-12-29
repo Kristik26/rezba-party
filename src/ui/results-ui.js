@@ -53,8 +53,10 @@ export class ResultsUI {
       <div class="results-card">
         <h2 class="results-title">${mg.icon} ${mg.name}</h2>
         <p class="results-sub">${subText}</p>
-        <div class="standing-list">${listHtml}</div>
-        ${!isTourney && !isLast ? `<div class="results-order-note">🔄 Další kolo na mapě se hraje v tomto pořadí (1. → ${rows.length}.)</div>` : ""}
+        <div class="results-scroll-body">
+          <div class="standing-list">${listHtml}</div>
+          ${!isTourney && !isLast ? `<div class="results-order-note">🔄 Další kolo na mapě se hraje v tomto pořadí (1. → ${rows.length}.)</div>` : ""}
+        </div>
         <div class="btn-row">
           <button id="btn-mg-lobby" class="btn btn-ghost" type="button" style="flex:0.42;">🏠 Menu</button>
           ${isHost
@@ -113,8 +115,10 @@ export class ResultsUI {
       <div class="results-card">
         <h2 class="results-title">🏆 ${sorted[0]?.name || "Vítěz"} VÍTĚZÍ!</h2>
         <p class="results-sub">${state.mode === "tournament" ? "Konečné pořadí turnaje" : "Konečné pořadí na Ostrově Lebek"}</p>
-        ${awardsHtml ? `<div class="award-chips">${awardsHtml}</div>` : ""}
-        <div class="standing-list">${rowsHtml}</div>
+        <div class="results-scroll-body">
+          ${awardsHtml ? `<div class="award-chips">${awardsHtml}</div>` : ""}
+          <div class="standing-list">${rowsHtml}</div>
+        </div>
         <div class="btn-row">
           <button id="btn-back-lobby" class="btn btn-ghost" type="button">Do menu</button>
           ${isHost ? `<button id="btn-play-again" class="btn btn-primary" type="button">🔁 Hrát znovu</button>` : ""}

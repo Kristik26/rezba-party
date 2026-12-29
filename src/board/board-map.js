@@ -613,7 +613,7 @@ export function undirectedTileDist(fromId, toId) {
 export function getOffsetOnTile(tileId, indexInTile, totalInTile) {
   const tile = getTile(tileId);
   if (totalInTile <= 1) return { x: tile.x, y: tile.y, z: tile.z };
-  const r = totalInTile <= 2 ? 0.56 : totalInTile <= 4 ? 0.72 : 0.9;
+  const r = totalInTile <= 2 ? 0.56 : totalInTile <= 4 ? 0.72 : totalInTile <= 6 ? 0.96 : 1.15;
   const ang = (indexInTile / totalInTile) * Math.PI * 2 + 0.35;
   return {
     x: tile.x + Math.cos(ang) * r,
