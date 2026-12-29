@@ -16,7 +16,6 @@ export const TILE_TYPES = {
   start:     { label: "Start",        color: 0xf8fafc, rim: 0x0284c7, emoji: "🚩" },
   keys:      { label: "+6 klíčů",     color: 0xfde047, rim: 0xb45309, emoji: "🔑" },
   pain:      { label: "-6 HP",        color: 0xef4444, rim: 0x7f1d1d, emoji: "☠️" },
-  bonus:     { label: "Poklad!",      color: 0xf59e0b, rim: 0xfef08a, emoji: "💎" },
   item:      { label: "Předmět",      color: 0xa855f7, rim: 0x581c87, emoji: "🎁" },
   chaos:     { label: "Chaos!",       color: 0xf97316, rim: 0x9a3412, emoji: "🌋" },
   heal:      { label: "+10 HP",       color: 0x22c55e, rim: 0x14532d, emoji: "💚" },
@@ -37,8 +36,6 @@ const CANNON_TARGETS = {
   48: 30,
   30: 48,
 };
-
-export const CHEST_SPOTS = [6, 13, 19, 24, 29, 36, 40, 46, 50, 56, 62, 66, 69, 73];
 
 function lerpPt(a, b, t) {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -341,12 +338,12 @@ export const BOARD_TILES = (() => {
 
   const spineTypes = [
     "start", "keys", "cannon", "item", "branch",       // 0–4
-    "pain", "bonus", "keys", "branch",                 // 5–8
+    "pain", "item", "keys", "branch",                  // 5–8
     "item", "reaper", "branch",                        // 9–11
-    "pain", "bonus", "heal", "keys", "chaos",          // 12–16
-    "reaper", "cannon", "bonus", "duel", "branch",     // 17–21
-    "keys", "item", "bonus", "heal", "pain",           // 22–26
-    "branch", "keys", "bonus", "cannon", "duel",       // 27–31
+    "pain", "keys", "heal", "keys", "chaos",           // 12–16
+    "reaper", "cannon", "keys", "duel", "branch",      // 17–21
+    "keys", "item", "keys", "heal", "pain",            // 22–26
+    "branch", "keys", "item", "cannon", "duel",        // 27–31
     "heal", "reaper",                                  // 32–33
   ];
 
@@ -373,7 +370,7 @@ export const BOARD_TILES = (() => {
       [-33.2, 2.8],  // 42
       [-27.8, 1.4],  // 43 bridge -> 8 (-15.0, 0.8)? Add wider spread cleanly below!
     ],
-    ["keys", "item", "bonus", "duel", "cannon", "pain", "bonus", "heal", "reaper", "keys"],
+    ["keys", "item", "keys", "duel", "cannon", "pain", "item", "heal", "reaper", "keys"],
     "harbor",
     {
       startId: 34,
@@ -408,7 +405,7 @@ export const BOARD_TILES = (() => {
       [-7.6, -33.2],  // 52
       [-2.2, -28.6],  // 53 bridge -> 15 (7.8, -18.2)
     ],
-    ["keys", "pain", "bonus", "item", "cannon", "duel", "bonus", "heal", "reaper", "keys"],
+    ["keys", "pain", "keys", "item", "cannon", "duel", "chaos", "heal", "reaper", "keys"],
     "fortress",
     {
       startId: 44,
@@ -439,7 +436,7 @@ export const BOARD_TILES = (() => {
       [9.6, 5.4],    // 58
       [13.8, 4.2],   // 59 -> 20 (18.2, 3.0)
     ],
-    ["keys", "chaos", "bonus", "item", "duel", "pain"],
+    ["keys", "chaos", "keys", "item", "duel", "pain"],
     "volcano",
     {
       startId: 54,
@@ -465,7 +462,7 @@ export const BOARD_TILES = (() => {
       [26.2, 26.8],  // 70
       [22.4, 24.4],  // 71 bridge -> 25 (16.8, 25.8)
     ],
-    ["keys", "item", "bonus", "pain", "duel", "cannon", "bonus", "heal", "reaper", "bonus", "chaos", "keys"],
+    ["keys", "item", "keys", "pain", "duel", "cannon", "item", "heal", "reaper", "keys", "chaos", "keys"],
     "jungle",
     {
       startId: 60,
@@ -482,7 +479,7 @@ export const BOARD_TILES = (() => {
       [12.8, 33.4], // 73 Bonus / chest
       [8.2, 33.8],  // 74 bridge -> 32 (3.8, 34.4)
     ],
-    ["keys", "bonus", "heal"],
+    ["keys", "item", "heal"],
     "harbor",
     {
       startId: 72,
@@ -527,6 +524,10 @@ export const BOARD_TILES = (() => {
 
   return all;
 })();
+
+export const CHEST_SPOTS = BOARD_TILES
+  .filter((t) => !["start", "graveyard", "branch", "cannon"].includes(t.type))
+  .map((t) => t.id);
 
 // 4 oddělené ostrovy + JV zátoka + Hřbitovní skalisko (oceán teče mezi nimi pod mosty, striktně oddělené výšky proti Z-fightingu!)
 export const BOARD_ISLANDS = [

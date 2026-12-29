@@ -414,9 +414,9 @@ export class LobbyUI {
       <div class="modal-card">
         <h3 class="modal-title">❓ Jak hrát Řežba Party</h3>
         <div style="font-size:13px;color:#e2e8f0;line-height:1.5;display:flex;flex-direction:column;gap:8px;">
-          <div><b>🏆 Cíl hry:</b> Nasbírej nejvíce zlatých pohárů! Jeden pohár koupíš v truhle na mapě za <b>40 klíčů 🔑</b>.</div>
+          <div><b>🏆 Cíl hry:</b> Nasbírej nejvíce zlatých pohárů! <b>Truhla s pohárem</b> se náhodně spawne na mapě — když k ní dojdeš s alespoň <b>40 klíči 🔑</b>, můžeš ji otevřít a dostaneš pouze <b>1 pohár 🏆</b> (žádné klíče ani HP navíc). Pak se přesune jinam.</div>
           <div><b>🥊 Škodolibé předměty:</b> Každý tah můžeš použít 1 předmět (boxerská rukavice, mina, magnet, portál, bomba, lékárnička, zlatá kostka) a pak hodit kostkou.</div>
-          <div><b>💀 Krev a smrt:</b> Když ti HP klesnou na 0, přijdeš o 40 % klíčů a vracíš se na Start s plným zdravím.</div>
+          <div><b>💀 Krev, klíče a Hřbitov:</b> Když utrpíš poškození, vypadnou z tebe klíče přímo na políčko — sebrat je může <b>jen jiný hráč</b>, když přes políčko přejde (ty sám své klíče nesebereš). Při 0 HP vypadne polovina klíčů a jdeš na <b>🪦 Hřbitov</b>.</div>
           <div><b>✅ Start hry:</b> Vyber <b>Cíl pohárů (2/3/5/7 🏆)</b> a jakmile všichni hráči (až 8) kliknou <b>READY</b>, hostitel hru odstartuje.</div>
           <div><b>🔄 Pořadí tahů:</b> První kolo určuje úvodní hod kostkou. Každé další kolo na mapě se hraje přesně podle umístění z právě odehrané minihry (1. → poslední).</div>
           <div><b>🗺️ Souostroví Lebek:</b> <b>4 ostrovy a 76 políček</b> — hlavní ostrov se sopkou + <b>3 volitelné okruhy</b> (Pirátský poloostrov kolem hospody, Ostrov pevnosti, Chrámový ostrov kolem pyramidy), <b>středový most pod sopkou</b>, most přes lagunu, <b>3 páry 🚀 děl</b> a samostatný 🪦 Hřbitov!</div>

@@ -40,6 +40,7 @@ export class BoardController {
     this._runToken = 0;
     this._skippedChestTile = null;
     this._postTileChest = false;
+    this._chestHandledOnTile = null;
   }
 
   initMatch(playersMap, settings) {
@@ -76,7 +77,9 @@ export class BoardController {
     const totalRounds = Number(settings.rounds) || 10;
     const targetGoblets = Number(settings.targetGoblets) || 3;
     const mimicsEnabled = mode === "board" && settings.mimicsEnabled !== false;
-    const chestTileId = CHEST_SPOTS[0];
+    const chestPool = CHEST_SPOTS.filter((id) => shortestDistTo(0, id) >= 4);
+    const initialPool = chestPool.length > 0 ? chestPool : CHEST_SPOTS;
+    const chestTileId = initialPool[Math.floor(Math.random() * initialPool.length)] ?? CHEST_SPOTS[0];
     const mimicTileId = mimicsEnabled ? this._pickNewChestTile(chestTileId) : null;
 
     this.state = {
@@ -127,6 +130,7 @@ export class BoardController {
     this.busy = false;
     this._skippedChestTile = null;
     this._postTileChest = false;
+    this._chestHandledOnTile = null;
   }
 
   _commit() {
@@ -226,6 +230,7 @@ export class BoardController {
     this.state.stepsLeft = 0;
     this._skippedChestTile = null;
     this._postTileChest = false;
+    this._chestHandledOnTile = null;
     this._commit();
 
     if (p.isBot) {
@@ -235,28 +240,83 @@ export class BoardController {
 
   _dropKeysOnTile(tileId, amount, victim) {
     if (amount <= 0) return;
+    if (!this.state.droppedKeys) this.state.droppedKeys = {};
     const key = String(tileId);
     const av = getAvatar(victim.avatar);
     const prev = this.state.droppedKeys[key];
+    const byOwner = {};
+    if (prev?.byOwner) {
+      for (const [oid, entry] of Object.entries(prev.byOwner)) {
+        if (entry?.amount > 0) byOwner[oid] = { ...entry };
+      }
+    } else if (prev?.amount > 0 && prev.ownerId) {
+      byOwner[prev.ownerId] = {
+        amount: prev.amount,
+        colorHex: prev.colorHex || "#facc15",
+        colorNum: prev.colorNum || 0xfacc15,
+      };
+    }
+    const existing = byOwner[victim.id];
+    byOwner[victim.id] = {
+      amount: (existing?.amount || 0) + amount,
+      colorHex: av.hex,
+      colorNum: av.color,
+    };
+    const totalAmount = Object.values(byOwner).reduce((sum, e) => sum + (e.amount || 0), 0);
     this.state.droppedKeys[key] = {
-      amount: (prev?.amount || 0) + amount,
+      amount: totalAmount,
       ownerId: victim.id,
       colorHex: av.hex,
       colorNum: av.color,
+      byOwner,
     };
     this._fx({ type: "drop_keys", tileId, amount, colorNum: av.color });
   }
 
   _collectDroppedKeysIfAny(p) {
-    if (p.ko) return;
+    if (p.ko || !this.state.droppedKeys) return;
     const key = String(p.tileId);
     const pile = this.state.droppedKeys[key];
     if (!pile || pile.amount <= 0) return;
-    p.keys += pile.amount;
-    delete this.state.droppedKeys[key];
-    this._fx({ type: "popup", playerId: p.id, text: `+${pile.amount} 🔑!`, color: pile.colorHex || "#fde047" });
+
+    const entries = pile.byOwner
+      ? Object.entries(pile.byOwner)
+      : (pile.ownerId ? [[pile.ownerId, { amount: pile.amount, colorHex: pile.colorHex || "#facc15", colorNum: pile.colorNum || 0xfacc15 }]] : []);
+
+    let collected = 0;
+    let popupColor = "#fde047";
+    const remaining = {};
+    for (const [oid, entry] of entries) {
+      if (!entry || entry.amount <= 0) continue;
+      if (oid === p.id) {
+        remaining[oid] = { ...entry };
+      } else {
+        collected += entry.amount;
+        if (entry.colorHex) popupColor = entry.colorHex;
+      }
+    }
+
+    if (collected <= 0) return;
+
+    p.keys += collected;
+    const remEntries = Object.entries(remaining);
+    if (remEntries.length === 0) {
+      delete this.state.droppedKeys[key];
+    } else {
+      const [repOwnerId, repEntry] = remEntries[remEntries.length - 1];
+      const remTotal = remEntries.reduce((sum, [, e]) => sum + e.amount, 0);
+      this.state.droppedKeys[key] = {
+        amount: remTotal,
+        ownerId: repOwnerId,
+        colorHex: repEntry.colorHex || "#facc15",
+        colorNum: repEntry.colorNum || 0xfacc15,
+        byOwner: remaining,
+      };
+    }
+
+    this._fx({ type: "popup", playerId: p.id, text: `+${collected} 🔑!`, color: popupColor });
     this._fx({ type: "heal", playerId: p.id });
-    this._setBanner(`🔑 ${p.name} sebral ${pile.amount} klíčů!`, "Ležely volně na zemi.", "success", 1600);
+    this._setBanner(`🔑 ${p.name} sebral ${collected} klíčů!`, "Ležely volně na zemi.", "success", 1600);
   }
 
   _dealDamage(victim, amount, attacker = null, { dropKeys = true } = {}) {
@@ -325,8 +385,17 @@ export class BoardController {
   }
 
   _pickNewChestTile(excludeId) {
-    const others = CHEST_SPOTS.filter((id) => id !== excludeId && id !== this.state?.chestTileId && id !== this.state?.mimicTileId);
-    if (others.length > 0) return others[Math.floor(Math.random() * others.length)];
+    const occupied = new Set(
+      Object.values(this.state?.players || {})
+        .filter((pl) => pl && !pl.ko)
+        .map((pl) => pl.tileId)
+    );
+    const nonExcluded = CHEST_SPOTS.filter(
+      (id) => id !== excludeId && id !== this.state?.chestTileId && id !== this.state?.mimicTileId
+    );
+    const unoccupied = nonExcluded.filter((id) => !occupied.has(id));
+    if (unoccupied.length > 0) return unoccupied[Math.floor(Math.random() * unoccupied.length)];
+    if (nonExcluded.length > 0) return nonExcluded[Math.floor(Math.random() * nonExcluded.length)];
     const fallback = CHEST_SPOTS.filter((id) => id !== excludeId);
     return fallback[Math.floor(Math.random() * fallback.length)] || CHEST_SPOTS[0];
   }
@@ -776,6 +845,7 @@ export class BoardController {
       this._skippedChestTile !== p.tileId
     ) {
       this._postTileChest = false;
+      this._chestHandledOnTile = p.tileId;
       this.state.phase = "chest_prompt";
       this._setBanner(
         `🏆 Truhla s pohárem!`,
@@ -849,8 +919,9 @@ export class BoardController {
       }
     }
 
-    // Skutečná truhla s pohárem
+    // Skutečná truhla s pohárem (pouze pohár za 40 klíčů — žádné bonusové klíče ani HP)
     if (p.tileId === this.state.chestTileId && !p.ko && this._skippedChestTile !== p.tileId) {
+      this._chestHandledOnTile = p.tileId;
       if (p.keys >= GOBLET_COST) {
         this._postTileChest = false;
         this.state.phase = "chest_prompt";
@@ -868,21 +939,23 @@ export class BoardController {
         }
         return "pause";
       }
+      const missing = GOBLET_COST - p.keys;
+      this.state.phase = "chest_locked";
+      this._fx({ type: "popup", playerId: p.id, text: `🔒 ${p.keys}/${GOBLET_COST} 🔑`, color: "#fde047" });
+      this._setBanner(
+        `🔒 Truhla s pohárem!`,
+        `Potřebuješ ${GOBLET_COST} 🔑 (máš ${p.keys} 🔑 — chybí ${missing} 🔑)`,
+        "normal",
+        1800
+      );
+      this._commit();
+      await sleep(p.isBot ? this._botMs(680) : 1350);
+      if (token !== this._runToken) return "pause";
       if (this.state.stepsLeft > 0) {
-        const missing = GOBLET_COST - p.keys;
-        this.state.phase = "chest_locked";
-        this._fx({ type: "popup", playerId: p.id, text: `🔒 ${p.keys}/${GOBLET_COST} 🔑`, color: "#fde047" });
-        this._setBanner(
-          `🔒 Truhla s pohárem!`,
-          `Potřebuješ ${GOBLET_COST} 🔑 (máš ${p.keys} 🔑 — chybí ${missing} 🔑)`,
-          "normal",
-          1800
-        );
-        this._commit();
-        await sleep(p.isBot ? this._botMs(680) : 1350);
-        if (token !== this._runToken) return "pause";
         this.state.phase = "moving";
         this._commit();
+      } else {
+        return "stop";
       }
     }
 
@@ -911,6 +984,7 @@ export class BoardController {
       const nextId = curTile.next[0];
       p.tileId = nextId;
       this._skippedChestTile = null;
+      this._chestHandledOnTile = null;
       this.state.stepsLeft -= 1;
       this._collectDroppedKeysIfAny(p);
       this._commit();
@@ -932,6 +1006,7 @@ export class BoardController {
     if (token !== this._runToken) return;
     p.tileId = nextTileId;
     this._skippedChestTile = null;
+    this._chestHandledOnTile = null;
     this.state.stepsLeft = Math.max(0, this.state.stepsLeft - 1);
     this._collectDroppedKeysIfAny(p);
     this.state.phase = "moving";
@@ -995,17 +1070,42 @@ export class BoardController {
     if (token !== this._runToken) return;
     this.state.phase = "resolving";
 
+    const onHandledChest = !p.ko && (p.tileId === this.state.chestTileId || this._chestHandledOnTile === p.tileId);
+    if (onHandledChest) {
+      if (
+        p.tileId === this.state.chestTileId &&
+        this._skippedChestTile !== p.tileId &&
+        this._chestHandledOnTile !== p.tileId &&
+        p.keys >= GOBLET_COST
+      ) {
+        this._postTileChest = true;
+        this._chestHandledOnTile = p.tileId;
+        this.state.phase = "chest_prompt";
+        this._setBanner(
+          `🏆 Truhla s pohárem!`,
+          `Máš dost klíčů (${p.keys} 🔑) — můžeš koupit pohár!`,
+          "success",
+          2400
+        );
+        this._commit();
+        if (p.isBot) {
+          await sleep(this._botMs(720));
+          if (token !== this._runToken) return;
+          await this._resolveChestDecision(p, true);
+        }
+        return;
+      }
+      this._commit();
+      await this._advanceTurn();
+      return;
+    }
+
     if (!p.ko) {
       const tile = getTile(p.tileId);
       if (tile.type === "keys") {
         p.keys += 6;
         this._fx({ type: "popup", playerId: p.id, text: "+6 🔑", color: "#fde047" });
         this._setBanner(`🔑 +6 klíčů`, `${p.name} našel klíče.`);
-      } else if (tile.type === "bonus") {
-        p.keys += 12;
-        p.hp = Math.min(MAX_HP, p.hp + 5);
-        this._fx({ type: "popup", playerId: p.id, text: "+12 🔑  +5 HP", color: "#fde047" });
-        this._setBanner(`💎 Zlatý poklad!`, `${p.name} získává +12 klíčů a +5 HP!`, "success");
       } else if (tile.type === "pain") {
         this._fx({ type: "explosion", playerId: p.id });
         this._dealDamage(p, 6, null);

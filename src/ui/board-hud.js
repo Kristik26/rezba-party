@@ -63,7 +63,7 @@ export class BoardHUD {
       bm: bgm.isMuted(),
       or: state.orderRolls || {},
       ord: state.order,
-      dk: Object.keys(state.droppedKeys || {}).length,
+      dk: Object.entries(state.droppedKeys || {}).map(([k, v]) => `${k}:${v?.amount || 0}`).sort().join(","),
       ps: state.order.map((id) => {
         const p = state.players[id];
         return [id, p.hp, p.keys, p.goblets, p.ko, p.shield, p.beeTurns, Boolean(p.frozen), (p.items || []).join(","), p.tileId];
