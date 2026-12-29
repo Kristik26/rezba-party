@@ -80,6 +80,7 @@ export class SceneManager {
     this._shakeAmp = 0;
     this._shakeDur = 0;
     this._shakeLeft = 0;
+    this._shakePhase = 0;
     this._projVec = new THREE.Vector3();
 
     this.width = 1;
@@ -195,10 +196,11 @@ export class SceneManager {
     let sx = 0, sy = 0;
     if (this._shakeLeft > 0) {
       this._shakeLeft = Math.max(0, this._shakeLeft - dt);
+      this._shakePhase += dt * 42;
       const decay = this._shakeLeft / this._shakeDur;
-      const amp = this._shakeAmp * decay;
-      sx = (Math.random() * 2 - 1) * amp;
-      sy = (Math.random() * 2 - 1) * amp;
+      const amp = this._shakeAmp * decay * decay;
+      sx = (Math.sin(this._shakePhase * 1.13) + Math.sin(this._shakePhase * 2.41) * 0.45) * amp;
+      sy = (Math.cos(this._shakePhase * 1.47) + Math.sin(this._shakePhase * 2.83) * 0.35) * amp;
       if (this._shakeLeft <= 0) this._shakeAmp = 0;
     }
 

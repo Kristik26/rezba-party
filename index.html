@@ -30,6 +30,9 @@
     <!-- Projected 3D labels, HP bars & floating damage/key popups -->
     <div id="world-overlay" aria-hidden="true"></div>
 
+    <!-- Shared pooled FX popups (+1, -10 HP, STUN!) for board & minigames -->
+    <div id="fx-popup-layer" aria-hidden="true"></div>
+
     <!-- Virtual mobile controls (shown during action minigames) -->
     <div id="touch-controls" class="hidden">
       <div id="joystick-zone" class="joystick-zone">
@@ -108,6 +111,9 @@
 
     <!-- Modals (Firebase Setup, Target Picker, Item Picker, Chest Prompt) -->
     <div id="modal-layer" class="hidden"></div>
+
+    <!-- Smooth screen wipe/fade transition between board, minigames & results -->
+    <div id="screen-transition" class="screen-transition" aria-hidden="true"></div>
   </div>
 
   <script type="module" src="./src/main.js"></script>

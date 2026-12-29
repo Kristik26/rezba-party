@@ -1,6 +1,32 @@
 import * as THREE from "three";
 import { getAvatar } from "../config/constants.js";
 
+// Sdílený FX bus (prach při rozběhu/doskoku, motion trail při dashi) registrovaný z main.js
+const _fxBus = { particles: null, trails: null };
+export function setCharacterFxBus({ particles = null, trails = null } = {}) {
+  if (particles !== undefined) _fxBus.particles = particles;
+  if (trails !== undefined) _fxBus.trails = trails;
+}
+
+let _contactShadowTex = null;
+function getContactShadowTexture() {
+  if (_contactShadowTex) return _contactShadowTex;
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, "rgba(2, 6, 23, 0.72)");
+  g.addColorStop(0.55, "rgba(2, 6, 23, 0.34)");
+  g.addColorStop(1, "rgba(2, 6, 23, 0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.userData = { shared: true };
+  _contactShadowTex = tex;
+  return tex;
+}
+
 let _polkaTex = null;
 function getPolkaDotTexture() {
   if (_polkaTex) return _polkaTex;
@@ -472,23 +498,56 @@ export function createCharacterMesh(avatarId, opts = {}) {
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.72, roughness: 0.22 });
 
-  // Tmavý kontaktní stín na zemi
-  const dropShadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.41, 18),
-    new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.38, depthWrite: false })
+  // Měkký radiální kontaktní stín na zemi (zůstává na podlaze při skoku)
+  const contactShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.64, 18),
+    new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, opacity: 0.54, depthWrite: false })
   );
-  dropShadow.rotation.x = -Math.PI / 2;
-  dropShadow.position.y = 0.018;
-  root.add(dropShadow);
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.022;
+  root.add(contactShadow);
 
-  // Výrazný barevný kroužek hráče pod postavou (rozlišení v 8 hráčích)
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.42, 0.57, 22),
-    new THREE.MeshBasicMaterial({ color: av.color, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+  // Kontrastní podložka + výrazný barevný kroužek hráče pod postavou (čitelnost na malém displeji)
+  const baseRingBack = new THREE.Mesh(
+    new THREE.RingGeometry(0.43, 0.62, 24),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide, transparent: true, opacity: 0.36, depthWrite: false })
   );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.03;
-  root.add(ring);
+  baseRingBack.rotation.x = -Math.PI / 2;
+  baseRingBack.position.y = 0.032;
+  root.add(baseRingBack);
+
+  const baseRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.47, 0.58, 24),
+    new THREE.MeshBasicMaterial({ color: av.color, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false })
+  );
+  baseRing.rotation.x = -Math.PI / 2;
+  baseRing.position.y = 0.04;
+  root.add(baseRing);
+
+  // Směrová šipka vpřed (+Z) pro snadné míření v minihrách (na desce se skryje)
+  const aimArrow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.18, 0.34, 3),
+    new THREE.MeshBasicMaterial({ color: av.color, transparent: true, opacity: 0.92, depthWrite: false })
+  );
+  aimArrow.rotation.x = Math.PI / 2;
+  aimArrow.position.set(0, 0.055, 0.76);
+  aimArrow.scale.set(1, 1, 0.25);
+  aimArrow.visible = false;
+  root.add(aimArrow);
+
+  // Ukazatel nabíjení útoku (např. Ledové sumo) — roste dopředu + mění barvu žlutá→oranžová→červená
+  const chargeArrow = new THREE.Group();
+  chargeArrow.position.set(0, 0.06, 0.66);
+  const chargeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.88, depthWrite: false });
+  const chargeStem = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 1.0), chargeMat);
+  chargeStem.position.z = 0.5;
+  const chargeTip = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 4), chargeMat);
+  chargeTip.rotation.x = Math.PI / 2;
+  chargeTip.position.z = 1.15;
+  chargeTip.scale.set(1, 1, 0.28);
+  chargeArrow.add(chargeStem, chargeTip);
+  chargeArrow.visible = false;
+  root.add(chargeArrow);
 
   // Nohy / boty s jemným barevným lemem
   const footGeo = new THREE.SphereGeometry(0.16, 10, 8);
@@ -743,6 +802,29 @@ export function createCharacterMesh(avatarId, opts = {}) {
   pointerMarker.visible = false;
   root.add(pointerMarker);
 
+  // Točící se zlaté hvězdičky při omráčení (STUN)
+  const stunGroup = new THREE.Group();
+  stunGroup.position.y = 2.02;
+  const starGeo = new THREE.OctahedronGeometry(0.11, 0);
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  for (let si = 0; si < 3; si++) {
+    const star = new THREE.Mesh(starGeo, starMat);
+    const sa = (si / 3) * Math.PI * 2;
+    star.position.set(Math.cos(sa) * 0.46, 0, Math.sin(sa) * 0.46);
+    stunGroup.add(star);
+  }
+  stunGroup.visible = false;
+  root.add(stunGroup);
+
+  // Průhledná štítová bublina při krátké nesmrtelnosti (INVULN)
+  const invulnBubble = new THREE.Mesh(
+    new THREE.SphereGeometry(0.92, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.24, depthWrite: false })
+  );
+  invulnBubble.position.y = 0.96;
+  invulnBubble.visible = false;
+  root.add(invulnBubble);
+
   root.userData = {
     avatarId: av.id,
     colorHex: av.color,
@@ -755,21 +837,48 @@ export function createCharacterMesh(avatarId, opts = {}) {
     crown,
     glowRing,
     pointerMarker,
+    contactShadow,
+    baseRing,
+    baseRingBack,
+    aimArrow,
+    chargeArrow,
+    chargeMat,
+    stunGroup,
+    invulnBubble,
     phase: Math.random() * Math.PI * 2,
     walkPhase: Math.random() * Math.PI * 2,
     hitFlash: 0,
     torsoMat: bodyMat,
+    flashMats: [bodyMat, skinMat],
+    baseScale: { x: 1, y: 1, z: 1 },
+    squash: 0,
+    wasAirborne: false,
+    dustCd: 0,
+    trailCd: 0,
   };
 
   return root;
 }
 
-export function animateCharacterMesh(mesh, dt, t, { speed = 0, stunned = false, ko = false, active = false, hasCrown = false, hopY = 0, inAir = false } = {}) {
+export function animateCharacterMesh(mesh, dt, t, {
+  speed = 0,
+  stunned = false,
+  ko = false,
+  active = false,
+  hasCrown = false,
+  hopY = 0,
+  inAir = false,
+  showAim = true,
+  invuln = false,
+  charge = 0,
+  isBoard = false,
+} = {}) {
   const u = mesh.userData;
   if (!u || !u.bodyGroup) return;
   const g = u.bodyGroup;
   const smooth = 1 - Math.exp(-16 * dt);
   const airborne = inAir || hopY > 0.08;
+  const bs = u.baseScale || (u.baseScale = { x: 1, y: 1, z: 1 });
 
   // Plynulé tlumení otočení postavy po nejkratším oblouku (zamezí trhanému překlápění 180°)
   if (u.lastWrittenYaw === undefined || Math.abs(mesh.rotation.y - u.lastWrittenYaw) > 1e-4) {
@@ -785,6 +894,74 @@ export function animateCharacterMesh(mesh, dt, t, { speed = 0, stunned = false, 
   }
   mesh.rotation.y = u.visualYaw;
   u.lastWrittenYaw = u.visualYaw;
+
+  // Měkký kontaktní stín se zmenšuje s výškou skoku
+  if (u.contactShadow) {
+    const h = Math.max(0, hopY);
+    const shScale = Math.max(0.42, 1 - h * 0.16);
+    u.contactShadow.scale.set(shScale, shScale, 1);
+    u.contactShadow.material.opacity = Math.max(0.16, 0.54 - h * 0.11);
+  }
+  if (u.aimArrow) {
+    u.aimArrow.visible = showAim && !ko;
+  }
+  if (u.chargeArrow) {
+    const ch = Math.max(0, Math.min(1, charge || 0));
+    u.chargeArrow.visible = ch > 0.02 && !ko;
+    if (u.chargeArrow.visible) {
+      u.chargeArrow.scale.set(0.85 + ch * 0.35, 1, 0.55 + ch * 1.45);
+      u.chargeMat.color.setHex(ch < 0.45 ? 0xfacc15 : ch < 0.8 ? 0xf97316 : 0xef4444);
+    }
+  }
+  if (u.stunGroup) {
+    u.stunGroup.visible = stunned && !ko;
+    if (u.stunGroup.visible) {
+      u.stunGroup.rotation.y = t * 5.8;
+      u.stunGroup.position.y = 2.02 + hopY + Math.sin(t * 9) * 0.06;
+    }
+  }
+  if (u.invulnBubble) {
+    u.invulnBubble.visible = invuln && !ko;
+    if (u.invulnBubble.visible) {
+      const bp = 1 + Math.sin(t * 14) * 0.06;
+      u.invulnBubble.scale.setScalar(bp);
+      u.invulnBubble.position.y = 0.96 + hopY;
+    }
+  }
+
+  // Pružný squash & stretch při odrazu / dopadu + automatický prach a dash motion trail
+  const onStage = mesh.visible && mesh.position.y > -1.5;
+  if (!u.wasAirborne && airborne && !ko) {
+    u.squash = 0.26;
+    if (onStage && !isBoard && _fxBus.particles?.spawnDust) {
+      _fxBus.particles.spawnDust(mesh.position, { count: 3, scale: 0.78 });
+    }
+  } else if (u.wasAirborne && !airborne && !ko) {
+    u.squash = -0.32;
+    if (onStage && !isBoard && _fxBus.particles?.spawnDust) {
+      _fxBus.particles.spawnDust(mesh.position, { count: 4, scale: 0.95 });
+    }
+  }
+  u.wasAirborne = airborne;
+  u.squash = (u.squash || 0) * Math.exp(-14 * dt);
+
+  u.dustCd = Math.max(0, (u.dustCd || 0) - dt);
+  u.trailCd = Math.max(0, (u.trailCd || 0) - dt);
+  if (onStage && !isBoard && !ko && !stunned) {
+    if (speed > 4.2 && !airborne && u.dustCd <= 0 && _fxBus.particles?.spawnDust) {
+      u.dustCd = 0.17;
+      _fxBus.particles.spawnDust(mesh.position, {
+        count: 2,
+        scale: 0.68,
+        dirX: Math.sin(u.visualYaw),
+        dirZ: Math.cos(u.visualYaw),
+      });
+    }
+    if (speed > 10.5 && u.trailCd <= 0 && _fxBus.trails?.emitDashTrail) {
+      u.trailCd = 0.045;
+      _fxBus.trails.emitDashTrail(mesh.position, u.colorHex, speed);
+    }
+  }
 
   u.glowRing.visible = active;
   if (u.pointerMarker) {
@@ -808,7 +985,8 @@ export function animateCharacterMesh(mesh, dt, t, { speed = 0, stunned = false, 
   if (ko) {
     g.rotation.z = THREE.MathUtils.lerp(g.rotation.z, Math.PI * 0.48, 0.16);
     g.position.y = THREE.MathUtils.lerp(g.position.y, -0.1, 0.16);
-    g.scale.set(1.05, 0.85, 1.05);
+    bs.x = 1.05; bs.y = 0.85; bs.z = 1.05;
+    g.scale.set(bs.x, bs.y, bs.z);
     return;
   }
 
@@ -817,17 +995,15 @@ export function animateCharacterMesh(mesh, dt, t, { speed = 0, stunned = false, 
   if (stunned) {
     g.position.y = THREE.MathUtils.lerp(g.position.y, hopY + Math.abs(Math.sin(t * 14)) * 0.15, smooth);
     g.rotation.y = Math.sin(t * 22) * 0.35;
-    g.scale.set(1.08, 0.9, 1.08);
+    bs.x = 1.08; bs.y = 0.9; bs.z = 1.08;
   } else if (airborne) {
     // Klidná letová póza bez běžeckého poskakování a bez chvění
     g.position.y = THREE.MathUtils.lerp(g.position.y, hopY, smooth);
     g.rotation.x = THREE.MathUtils.lerp(g.rotation.x, Math.min(0.22, speed * 0.025), smooth);
     g.rotation.y = THREE.MathUtils.lerp(g.rotation.y, 0, smooth);
-    g.scale.set(
-      THREE.MathUtils.lerp(g.scale.x, 0.95, smooth),
-      THREE.MathUtils.lerp(g.scale.y, 1.07, smooth),
-      THREE.MathUtils.lerp(g.scale.z, 0.95, smooth)
-    );
+    bs.x = THREE.MathUtils.lerp(bs.x, 0.95, smooth);
+    bs.y = THREE.MathUtils.lerp(bs.y, 1.07, smooth);
+    bs.z = THREE.MathUtils.lerp(bs.z, 0.95, smooth);
     u.footL.position.z = THREE.MathUtils.lerp(u.footL.position.z, 0.12, smooth);
     u.footR.position.z = THREE.MathUtils.lerp(u.footR.position.z, -0.08, smooth);
     u.handL.position.z = THREE.MathUtils.lerp(u.handL.position.z, 0.16, smooth);
@@ -852,23 +1028,42 @@ export function animateCharacterMesh(mesh, dt, t, { speed = 0, stunned = false, 
     u.footR.position.z = THREE.MathUtils.lerp(u.footR.position.z, 0.04 - swing, smooth);
     u.handL.position.z = THREE.MathUtils.lerp(u.handL.position.z, 0.06 - swing, smooth);
     u.handR.position.z = THREE.MathUtils.lerp(u.handR.position.z, 0.06 + swing, smooth);
-    g.scale.set(
-      THREE.MathUtils.lerp(g.scale.x, 1 - 0.05 * bounce, smooth),
-      THREE.MathUtils.lerp(g.scale.y, 1 + 0.07 * bounce + bob * 0.5, smooth),
-      THREE.MathUtils.lerp(g.scale.z, 1 - 0.05 * bounce, smooth)
-    );
+    bs.x = THREE.MathUtils.lerp(bs.x, 1 - 0.05 * bounce, smooth);
+    bs.y = THREE.MathUtils.lerp(bs.y, 1 + 0.07 * bounce + bob * 0.5, smooth);
+    bs.z = THREE.MathUtils.lerp(bs.z, 1 - 0.05 * bounce, smooth);
   }
 
+  const sq = u.squash || 0;
+  const sqXZ = Math.max(0.7, 1 - sq * 0.65);
+  const sqY = Math.max(0.68, 1 + sq);
+  g.scale.set(bs.x * sqXZ, bs.y * sqY, bs.z * sqXZ);
+
+  // Hit-flash + jemné blikání při nesmrtelnosti (INVULN)
+  const flashMats = u.flashMats || (u.torsoMat ? [u.torsoMat] : []);
   if (u.hitFlash > 0) {
     u.hitFlash = Math.max(0, u.hitFlash - dt);
-    u.torsoMat.emissive.setHex(0xffffff);
-    u.torsoMat.emissiveIntensity = u.hitFlash * 2.5;
+    const ei = Math.min(2.2, u.hitFlash * 5.0);
+    for (const fm of flashMats) {
+      fm.emissive.setHex(0xffffff);
+      fm.emissiveIntensity = ei;
+    }
+  } else if (invuln) {
+    const blink = Math.sin(t * 24) > 0 ? 0.35 : 0.06;
+    for (const fm of flashMats) {
+      fm.emissive.setHex(0x67e8f9);
+      fm.emissiveIntensity = blink;
+    }
   } else {
-    u.torsoMat.emissive.setHex(0x000000);
-    u.torsoMat.emissiveIntensity = 0;
+    for (const fm of flashMats) {
+      fm.emissive.setHex(0x000000);
+      fm.emissiveIntensity = 0;
+    }
   }
 }
 
-export function flashCharacterHit(mesh, dur = 0.22) {
-  if (mesh?.userData) mesh.userData.hitFlash = dur;
+export function flashCharacterHit(mesh, dur = 0.24) {
+  if (mesh?.userData) {
+    mesh.userData.hitFlash = dur;
+    mesh.userData.squash = -0.26;
+  }
 }

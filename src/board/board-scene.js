@@ -1850,7 +1850,8 @@ export class BoardScene {
     } else if (fx.type === "goblet" && fx.playerId) {
       const rec = this.pawns.get(fx.playerId);
       if (rec) {
-        this.particles.spawnBurst(rec.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), [0xfacc15, 0xfef08a, 0x38bdf8, 0xfb7185], 40, 11, 1.25);
+        this.particles.spawnConfetti({ x: rec.pos.x, y: rec.pos.y + 1.8, z: rec.pos.z }, { count: 44, spread: 7, height: 6 });
+        this.particles.spawnSparkle({ x: rec.pos.x, y: rec.pos.y + 1.8, z: rec.pos.z }, { count: 12, spread: 1.2, rise: 3.2 });
         this.sm.triggerShake(0.32, 0.25);
         sfx.playGoblet();
       }
@@ -2359,6 +2360,8 @@ export class BoardScene {
         ko: rec.ko && !rec.knockback,
         active: id === this.activePlayerId && !isLobby,
         hopY: hopY + kbY,
+        showAim: false,
+        isBoard: true,
       });
       if (kbSpin !== null && rec.mesh.userData?.bodyGroup) {
         rec.mesh.userData.bodyGroup.rotation.x = kbSpin;

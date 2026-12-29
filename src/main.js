@@ -1,5 +1,8 @@
 import { SceneManager } from "./engine/scene-manager.js";
 import { ParticleSystem } from "./engine/particles.js";
+import { TrailSystem } from "./engine/trails.js";
+import { WorldPopupSystem } from "./engine/popup-layer.js";
+import { setCharacterFxBus } from "./engine/character-mesh.js";
 import { InputController } from "./engine/input.js";
 import { BoardScene } from "./board/board-scene.js";
 import { BoardController } from "./board/board-logic.js";
@@ -22,6 +25,11 @@ class RezbaPartyApp {
 
     this.sm = new SceneManager(this.canvas);
     this.particles = new ParticleSystem(this.sm.effectsRoot);
+    this.trails = new TrailSystem(this.sm.effectsRoot);
+    this.popups = new WorldPopupSystem(this.sm, document.getElementById("fx-popup-layer"));
+    this.transitionEl = document.getElementById("screen-transition");
+    this._lastScreen = "lobby";
+    setCharacterFxBus({ particles: this.particles, trails: this.trails });
     this.input = new InputController();
     this.boardScene = new BoardScene(this.sm, this.particles, this.worldOverlay);
 
@@ -127,6 +135,8 @@ class RezbaPartyApp {
     this.mgManager = new MinigameManager({
       sceneManager: this.sm,
       particles: this.particles,
+      trails: this.trails,
+      popups: this.popups,
       input: this.input,
       transport: this.transport,
       hudEl: document.getElementById("minigame-hud"),
@@ -233,10 +243,19 @@ class RezbaPartyApp {
     }
   }
 
+  triggerTransition() {
+    if (!this.transitionEl) return;
+    this.transitionEl.classList.remove("active");
+    void this.transitionEl.offsetWidth;
+    this.transitionEl.classList.add("active");
+  }
+
   _launchMinigame(mgId, players, round, totalRounds) {
     const key = `${round}_${mgId}`;
     if (this._activeMgKey === key && this.mgManager.active) return;
     this._activeMgKey = key;
+    if (this._lastScreen !== "minigame") this.triggerTransition();
+    this._lastScreen = "minigame";
     clearTimeout(this._bannerTimeout);
     this.bannerLayer.innerHTML = "";
     this.boardHUD.hide();
@@ -264,6 +283,8 @@ class RezbaPartyApp {
     }
 
     if (state.screen === "board") {
+      if (this._lastScreen === "mg_results" || this._lastScreen === "minigame") this.triggerTransition();
+      this._lastScreen = "board";
       if (this.mgManager.active) this.mgManager.stop();
       this._activeMgKey = null;
       this.resultsUI.hide();
@@ -280,6 +301,11 @@ class RezbaPartyApp {
         this._launchMinigame(state.currentMinigameId, state.players, state.round, state.totalRounds);
       }
     } else if (state.screen === "mg_results") {
+      if (this._lastScreen !== "mg_results") {
+        this.triggerTransition();
+        this.particles.spawnConfetti({ x: 0, y: 4, z: 0 }, { count: 55, spread: 10, height: 8 });
+      }
+      this._lastScreen = "mg_results";
       if (this.mgManager.active) this.mgManager.stop();
       this._activeMgKey = null;
       this.boardHUD.hide();
@@ -288,6 +314,11 @@ class RezbaPartyApp {
       this.resultsUI.showMinigameResults(state, this.transport.isHost);
       bgm.setTheme("victory");
     } else if (state.screen === "game_over") {
+      if (this._lastScreen !== "game_over") {
+        this.triggerTransition();
+        this.particles.spawnConfetti({ x: 0, y: 4, z: 0 }, { count: 65, spread: 11, height: 9 });
+      }
+      this._lastScreen = "game_over";
       if (this.mgManager.active) this.mgManager.stop();
       this.boardHUD.hide();
       this.boardScene.setBoardInteractive(false);
@@ -326,6 +357,8 @@ class RezbaPartyApp {
       this.boardScene.update(dt, this._elapsed, inLobby);
     }
     this.particles.update(dt);
+    this.trails.update(dt);
+    this.popups.update(dt);
     this.sm.updateCamera(dt);
     this.sm.render();
   }

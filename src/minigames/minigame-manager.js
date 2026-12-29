@@ -67,9 +67,11 @@ const FACTORIES = {
 };
 
 export class MinigameManager {
-  constructor({ sceneManager, particles, input, transport, hudEl, onComplete, onLeaveMatch }) {
+  constructor({ sceneManager, particles, trails = null, popups = null, input, transport, hudEl, onComplete, onLeaveMatch }) {
     this.sm = sceneManager;
     this.particles = particles;
+    this.trails = trails;
+    this.popups = popups;
     this.input = input;
     this.transport = transport;
     this.hudEl = hudEl;
@@ -93,6 +95,7 @@ export class MinigameManager {
     this._readyMap = {};
     this._countLeft = 3.0;
     this._lastCountNum = 4;
+    this._goFlashLeft = 0;
     this._myId = null;
     this._isHost = false;
   }
@@ -117,12 +120,15 @@ export class MinigameManager {
     }
     this._countLeft = 3.0;
     this._lastCountNum = 4;
+    this._goFlashLeft = 0;
     this.promptHtml = "";
     this.inputs = {};
     this._lastHudKey = "";
 
     this.sm.clearMinigame();
     this.particles.clear();
+    this.trails?.clear();
+    this.popups?.clear();
     this.sm.showMinigame();
 
     this.active = factory({
@@ -132,6 +138,9 @@ export class MinigameManager {
       myId: this._myId,
       sm: this.sm,
       particles: this.particles,
+      trails: this.trails,
+      popups: this.popups,
+      spawnPopup: (x, y, z, text, opts) => this.popups?.spawn(x, y, z, text, opts),
       setCooldown: (f) => this.input.setCooldown(f),
       setAltCooldown: (f) => this.input.setAltCooldown(f),
       setRocketSabotage: (v, x, y) => this.input.setRocketSabotage(v, x, y),
@@ -186,6 +195,8 @@ export class MinigameManager {
         this._lastCountNum = Math.ceil(this._countLeft) + 1;
       }
       if (this.phase === "playing") {
+        this._goFlashLeft = 0.72;
+        sfx.playCountdown(true);
         if (this.customOverlayEl?.innerHTML.trim()) this.customOverlayEl.classList.remove("hidden");
         this.input.setMode(this.meta.ctrlType, {
           actionLabel: this.meta.actionLabel,
@@ -215,6 +226,9 @@ export class MinigameManager {
       this.customOverlayEl.innerHTML = "";
     }
     this.particles.clear();
+    this.trails?.clear();
+    this.popups?.clear();
+    this._goFlashLeft = 0;
     this.sm.clearMinigame();
   }
 
@@ -281,6 +295,7 @@ export class MinigameManager {
       if (this._isHost) {
         if (this._countLeft <= 0) {
           this.phase = "playing";
+          this._goFlashLeft = 0.72;
           this._lastHudKey = "";
           sfx.playCountdown(true);
           if (this.customOverlayEl?.innerHTML.trim()) this.customOverlayEl.classList.remove("hidden");
@@ -309,6 +324,10 @@ export class MinigameManager {
       }
       this._renderHud();
       return;
+    }
+
+    if (this._goFlashLeft > 0) {
+      this._goFlashLeft = Math.max(0, this._goFlashLeft - dt);
     }
 
     // Playing phase: odešli lokální vstup
@@ -389,7 +408,8 @@ export class MinigameManager {
       return;
     }
 
-    const countText = this.phase === "countdown" ? Math.max(1, Math.ceil(this._countLeft)) : "";
+    const countNum = this.phase === "countdown" ? Math.max(1, Math.min(3, Math.ceil(this._countLeft))) : 0;
+    const goFlag = this.phase === "playing" && this._goFlashLeft > 0 ? 1 : 0;
     const timerSec = Math.ceil(Math.max(0, this.timer));
     const timerLabel = timerSec >= 60 ? `${Math.floor(timerSec / 60)}:${String(timerSec % 60).padStart(2, "0")}` : `${timerSec}s`;
     const urgent = timerSec <= 7 && this.phase === "playing";
@@ -401,9 +421,15 @@ export class MinigameManager {
       })
       .join("");
 
-    const key = `${this.phase}|${countText}|${timerSec}|${urgent}|${bgm.isMuted()}|${scoreChips}|${this.promptHtml}`;
+    const key = `${this.phase}|${countNum}|${goFlag}|${timerSec}|${urgent}|${bgm.isMuted()}|${scoreChips}|${this.promptHtml}`;
     if (key === this._lastHudKey) return;
     this._lastHudKey = key;
+
+    const countdownHtml = countNum > 0
+      ? `<div class="mg-countdown-banner"><div class="mg-countdown-num c-${countNum}">${countNum}</div></div>`
+      : goFlag
+      ? `<div class="mg-countdown-banner"><div class="mg-countdown-num c-go">START!</div></div>`
+      : "";
 
     this.hudEl.innerHTML = `
       <div class="mg-top">
@@ -419,7 +445,7 @@ export class MinigameManager {
         ${this.promptHtml || ""}
         ${scoreChips ? `<div class="mg-scores">${scoreChips}</div>` : ""}
       </div>
-      ${countText ? `<div style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:92px;font-weight:900;color:#fde047;text-shadow:0 6px 0 #78350f,0 12px 32px rgba(0,0,0,.6);">${countText}</div>` : "<div></div>"}
+      ${countdownHtml}
     `;
     this.hudEl.querySelector("#btn-mg-music")?.addEventListener("click", () => {
       bgm.toggleMute();
