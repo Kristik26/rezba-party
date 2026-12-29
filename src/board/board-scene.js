@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestDistTo, shortestPathTo } from "./board-map.js";
+import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile } from "./board-map.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
 import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
@@ -809,6 +809,7 @@ export class BoardScene {
     this._lastFocusPos = new THREE.Vector3(0, 0.5, 4);
     this.activePlayerId = null;
     this.currentChestTile = CHEST_SPOTS[0];
+    this._chestPlacedOnce = false;
     this.currentMimicTile = null;
     this.fxCameraFocus = null;
     this.lastGraveyardFx = new Map();
@@ -1525,24 +1526,6 @@ export class BoardScene {
     }
   }
 
-  _rebuildTrail(fromTileId, chestTileId) {
-    const path = shortestPathTo(fromTileId, chestTileId);
-    const pts = [];
-    for (let i = 0; i < path.length - 1; i++) {
-      const a = getTile(path[i]);
-      const b = getTile(path[i + 1]);
-      for (let s = 0; s < 3; s++) {
-        const k = s / 3;
-        pts.push(new THREE.Vector3(
-          a.x + (b.x - a.x) * k,
-          a.y + (b.y - a.y) * k + 0.35,
-          a.z + (b.z - a.z) * k
-        ));
-      }
-    }
-    this.trailPathPoints = pts;
-  }
-
   _ensureOverlayBadge() {
     if (!this.chestBadge) {
       const el = document.createElement("div");
@@ -1642,7 +1625,11 @@ export class BoardScene {
       this._placeChest(state.chestTileId);
       const t = getTile(state.chestTileId);
       this.particles.spawnBurst({ x: t.x, y: t.y + 1.2, z: t.z }, [0xfacc15, 0xfef08a, 0xffffff], 24, 9, 1.15);
+      if (this._chestPlacedOnce) {
+        this.focusCameraOn(t.x, t.y + 1.4, t.z, 2.35);
+      }
     }
+    this._chestPlacedOnce = true;
     if (this.mimicChest) {
       if (state.mimicTileId !== null && state.mimicTileId !== undefined) {
         this.currentMimicTile = state.mimicTileId;
@@ -1653,10 +1640,7 @@ export class BoardScene {
         this.mimicChest.visible = false;
       }
     }
-    const activeP = state.players[this.activePlayerId];
-    if (activeP) {
-      this._rebuildTrail(activeP.tileId, state.chestTileId);
-    }
+    this.trailPathPoints = [];
 
     const byTile = new Map();
     const ids = Object.keys(state.players);
@@ -1924,7 +1908,7 @@ export class BoardScene {
       return;
     }
     const isMyChoice = Boolean(myId && state.activePlayerId === myId && !activeP.isBot);
-    const key = `${curTile.id}:${isMyChoice ? 1 : 0}:${state.chestTileId ?? ""}`;
+    const key = `${curTile.id}:${isMyChoice ? 1 : 0}`;
     if (key === this._branchKey) return;
 
     this._clearBranchArrows();
@@ -1934,10 +1918,6 @@ export class BoardScene {
       this.resetCameraToActive();
     }
 
-    const dists = curTile.next.map((nid) => shortestDistTo(nid, state.chestTileId));
-    const minDist = Math.min(...dists);
-    const hasUniqueShortest = dists.filter((d) => d === minDist).length === 1;
-
     curTile.next.forEach((nid, idx) => {
       const nt = getTile(nid);
       const dx = nt.x - curTile.x;
@@ -1945,8 +1925,7 @@ export class BoardScene {
       const len = Math.hypot(dx, dz) || 1;
       const ux = dx / len;
       const uz = dz / len;
-      const isChestPath = hasUniqueShortest && dists[idx] === minDist;
-      const colorHex = isChestPath ? 0xfacc15 : 0x38bdf8;
+      const colorHex = 0x38bdf8;
 
       const mesh3D = createBranchArrow3D(colorHex);
       mesh3D.rotation.y = Math.atan2(ux, uz);
@@ -1958,7 +1937,7 @@ export class BoardScene {
       if (isMyChoice) {
         btnEl = document.createElement("button");
         btnEl.type = "button";
-        btnEl.className = `world-branch-arrow ${isChestPath ? "to-chest" : "alt"}`;
+        btnEl.className = "world-branch-arrow alt";
         btnEl.title = curTile.branchLabels?.[idx] || `Směr ${idx + 1}`;
         btnEl.setAttribute("aria-label", curTile.branchLabels?.[idx] || `Směr ${idx + 1}`);
         btnEl.innerHTML = `
@@ -1967,7 +1946,6 @@ export class BoardScene {
               <path d="M10 24 H34 V12 L56 32 L34 52 V40 H10 Z" fill="currentColor" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>
             </svg>
           </span>
-          ${isChestPath ? `<span class="wba-chest">🏆</span>` : ""}
         `;
         rotEl = btnEl.querySelector(".wba-rot");
         btnEl.addEventListener("pointerdown", (e) => {
@@ -2107,6 +2085,14 @@ export class BoardScene {
       return;
     }
     if (fx.type === "bejr_despawn") {
+      return;
+    }
+    if (fx.type === "chest_focus" && fx.tileId !== undefined) {
+      const t = getTile(fx.tileId);
+      this.focusCameraOn(t.x, t.y + 1.4, t.z, 2.35);
+      this.particles.spawnBurst({ x: t.x, y: t.y + 1.35, z: t.z }, [0xfacc15, 0xfef08a, 0xffffff], 28, 10, 1.25);
+      if (fx.isInitial) sfx.playGoblet();
+      else sfx.playCoin();
       return;
     }
     if (fx.type === "dice") {
@@ -2344,6 +2330,7 @@ export class BoardScene {
       if (rec) {
         this.particles.spawnConfetti({ x: rec.pos.x, y: rec.pos.y + 1.8, z: rec.pos.z }, { count: 44, spread: 7, height: 6 });
         this.particles.spawnSparkle({ x: rec.pos.x, y: rec.pos.y + 1.8, z: rec.pos.z }, { count: 12, spread: 1.2, rise: 3.2 });
+        this.spawnPopup(rec.pos.x, rec.pos.y + 2.45, rec.pos.z, "+1 POHÁR! 🏆", "#fde047");
         this.sm.triggerShake(0.32, 0.25);
         sfx.playGoblet();
       }

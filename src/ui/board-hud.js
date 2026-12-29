@@ -195,6 +195,8 @@ export class BoardHUD {
       `;
     } else if (state.phase === "chest_locked") {
       bottomHtml = `<div class="turn-banner-chip">🔒 Truhla s pohárem — potřebuješ ${GOBLET_COST} 🔑 (máš ${active?.keys ?? 0} 🔑)</div>`;
+    } else if (state.phase === "chest_reveal") {
+      bottomHtml = `<div class="turn-banner-chip">🏆 Truhla s pohárem na nové pozici!</div>`;
     } else if (isMyTurn && state.phase === "cannon_prompt") {
       bottomHtml = `
         <div class="turn-banner-chip">🚀 Pirátské dělo — přelet na druhou stranu ostrova?</div>

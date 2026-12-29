@@ -210,6 +210,12 @@ export class BoardController {
         this._commit();
         await sleep(1700);
         if (token !== this._runToken) return;
+        this.state.phase = "chest_reveal";
+        this._fx({ type: "chest_focus", tileId: this.state.chestTileId, isInitial: true });
+        this._setBanner("🏆 TRUHLA S POHÁREM!", "Tady čeká první pohár (40 🔑)!", "success", 2300);
+        this._commit();
+        await sleep(2300);
+        if (token !== this._runToken) return;
         this._announceTurn();
       })();
     }
@@ -1057,11 +1063,9 @@ export class BoardController {
       p.goblets += 1;
       this._skippedChestTile = null;
       this._fx({ type: "goblet", playerId: p.id });
-      this._fx({ type: "popup", playerId: p.id, text: "+1 POHÁR! 🏆", color: "#fde047" });
-      this._setBanner(`🏆 ${p.name} ZÍSKAL POHÁR!`, `Truhla se přesouvá na nové místo!`, "success", 2400);
-      this.state.chestTileId = this._pickNewChestTile(this.state.chestTileId);
+      this._setBanner(`🏆 ${p.name} ZÍSKAL POHÁR!`, "Skvělá práce!", "success", 1600);
       this._commit();
-      await sleep(1500);
+      await sleep(1100);
       if (token !== this._runToken) return;
       if (this.state.winCondition === "goblets" && p.goblets >= this.state.targetGoblets) {
         this._postTileChest = false;
@@ -1072,6 +1076,13 @@ export class BoardController {
         this._finishMatch();
         return;
       }
+      this.state.chestTileId = this._pickNewChestTile(this.state.chestTileId);
+      this.state.phase = "chest_reveal";
+      this._fx({ type: "chest_focus", tileId: this.state.chestTileId, isInitial: false });
+      this._setBanner("✨ TRUHLA SE PŘESUNULA!", "Nový pohár čeká na jiném místě ostrova!", "success", 2200);
+      this._commit();
+      await sleep(2200);
+      if (token !== this._runToken) return;
     } else {
       this._skippedChestTile = p.tileId;
       this._setBanner(`${p.name} truhlu minul`, "Třeba příště...");
