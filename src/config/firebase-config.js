@@ -11,13 +11,13 @@
  * což se uloží do localStorage daného prohlížeče bez nutnosti upravovat tento soubor.
  */
 export const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  databaseURL: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyAxKu2BdR2Afo7foJyijrcx6uSU9-bF_qQ",
+  authDomain: "rezba-party-k26.firebaseapp.com",
+  databaseURL: "https://rezba-party-k26-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "rezba-party-k26",
+  storageBucket: "rezba-party-k26.firebasestorage.app",
+  messagingSenderId: "277294813704",
+  appId: "1:277294813704:web:dc1c6e0d563ae64cdd77bd"
 };
 
 const STORAGE_KEY = "rezba_firebase_config";
