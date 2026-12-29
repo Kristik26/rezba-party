@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -12,7 +13,7 @@ import { sfx } from "../audio/sfx.js";
  * - Každý hráč má 2 životy (zásah = -1 HP + krátká nesmrtelnost)
  */
 export function createBounceDodgeball(ctx) {
-  const { root, players, isHost, sm, particles, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x1e293b, fogDensity: 0.011, hemiSky: 0xf8fafc, hemiGround: 0x334155, sunColor: 0xfef3c7, sunIntensity: 1.65 });
   sm.setArenaCamera(20, 16.5, 0, true);
 
@@ -26,6 +27,7 @@ export function createBounceDodgeball(ctx) {
   floor.position.y = -0.4;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.45, halfD: HALF + 0.45, color: 0xf97316, skirtColor: 0x1e293b, y: 0.06 }));
 
   const wallMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.72 });
   for (const [x, z, w, d] of [
@@ -58,11 +60,14 @@ export function createBounceDodgeball(ctx) {
     { x: 4.2, z: 4.2, hw: 1.05, hd: 1.05 },
   ];
   const blockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x334155, roughness: 0.62 });
+  const blockCapMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x92400e, emissiveIntensity: 0.35, metalness: 0.5, roughness: 0.3 });
   for (const b of blocks) {
     const bm = new THREE.Mesh(new THREE.BoxGeometry(b.hw * 2, 1.65, b.hd * 2), blockMat);
     bm.position.set(b.x, 0.82, b.z);
     bm.castShadow = true;
-    root.add(bm);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(b.hw * 2 + 0.12, 0.12, b.hd * 2 + 0.12), blockCapMat);
+    cap.position.set(b.x, 1.66, b.z);
+    root.add(bm, cap);
   }
 
   const ids = Object.keys(players);
@@ -175,10 +180,14 @@ export function createBounceDodgeball(ctx) {
   }
 
   let elapsed = 0;
+  let trailAcc = 0;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.03;
+      if (emitTrail) trailAcc = 0;
 
       if (isHost) {
         let aliveCount = 0;
@@ -222,7 +231,12 @@ export function createBounceDodgeball(ctx) {
               ps.cd = 1.6;
               ps.vx = Math.sin(ps.yaw) * 16.5;
               ps.vz = Math.cos(ps.yaw) * 16.5;
-              particles.spawnBurst({ x: ps.x, y: 0.6, z: ps.z }, 0x38bdf8, 8, 5, 0.6);
+              particles.spawnDust({ x: ps.x, y: 0.15, z: ps.z }, 8);
+              trails?.emitDashTrail(
+                { x: ps.x, y: 0.65, z: ps.z },
+                { x: ps.x - Math.sin(ps.yaw) * 1.4, y: 0.65, z: ps.z - Math.cos(ps.yaw) * 1.4 },
+                0x38bdf8
+              );
             }
           }
 
@@ -255,7 +269,9 @@ export function createBounceDodgeball(ctx) {
                   }
                 }
                 flashCharacterHit(meshes[o.id], 0.3);
-                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 14);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfbbf24, maxR: 2.8, duration: 0.28 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "STUN!", "#fde047", 0.95);
                 landedHit = true;
               }
             }
@@ -306,6 +322,8 @@ export function createBounceDodgeball(ctx) {
           if (bounced) {
             b.bounces += 1;
             b.ownerId = null; // Po odrazu může zasáhnout i vrhače!
+            particles.spawnSparks({ x: b.x, y: 0.85, z: b.z }, 10);
+            spawnShockwave?.({ x: b.x, y: 0.1, z: b.z }, { color: b.bounces >= 2 ? 0xef4444 : 0xf97316, maxR: 2.1, duration: 0.24 });
             if (b.bounces >= 3) {
               b.active = false;
               b.vx *= 0.25;
@@ -327,7 +345,9 @@ export function createBounceDodgeball(ctx) {
               b.vx = 0; b.vz = 0;
               b.bounces = 0;
               flashCharacterHit(meshes[ps.id], 0.35);
-              particles.spawnBurst({ x: ps.x, y: 1.0, z: ps.z }, [0xef4444, 0xf97316, 0xfef08a], 22, 10, 1.1);
+              particles.spawnSparks({ x: ps.x, y: 1.0, z: ps.z }, 16);
+              spawnShockwave?.({ x: ps.x, y: 0.1, z: ps.z }, { color: 0xef4444, maxR: 3.8, duration: 0.36 });
+              spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, ps.hp <= 0 ? "💀 K.O.!" : "-1 ❤️", "#fca5a5", 1.15);
               sm.triggerShake(0.45, 0.25);
               sfx.playHit();
               if (ps.hp <= 0) {
@@ -345,6 +365,7 @@ export function createBounceDodgeball(ctx) {
         }
 
         ctx.setCooldown(pStates[myId] && !pStates[myId].hasBall ? pStates[myId].cd / 1.6 : 0);
+        ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.4 : 0);
         if (aliveCount <= 1 && ids.length > 1) return { finished: true };
       }
 
@@ -358,12 +379,12 @@ export function createBounceDodgeball(ctx) {
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = ps.alive && (ps.invuln <= 0 || Math.sin(elapsed * 26) > 0);
+        m.visible = ps.alive;
         heldBalls[id].visible = ps.hasBall;
         if (ps.alive) {
           m.position.set(ps.x, 0, ps.z);
           m.rotation.y = ps.yaw;
-          animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId });
+          animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId, invuln: ps.invuln > 0 });
         }
       }
 
@@ -375,6 +396,9 @@ export function createBounceDodgeball(ctx) {
         bm.material.color.setHex(b.active && b.bounces > 0 ? 0xef4444 : 0xf97316);
         bm.material.emissive.setHex(b.active ? 0xdc2626 : 0x9a3412);
         bm.material.emissiveIntensity = b.active ? 0.7 : 0.25;
+        if (emitTrail && b.visible && b.active) {
+          trails?.emit({ x: b.x, y: 0.85, z: b.z }, b.bounces > 0 ? 0xef4444 : 0xf97316, b.bounces > 0 ? 0.34 : 0.26, 0.22);
+        }
       }
 
       return {

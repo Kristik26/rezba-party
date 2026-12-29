@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createDangerZone, updateDangerZone, createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -10,7 +11,7 @@ import { sfx } from "../audio/sfx.js";
  * - Frekvence meteoritů roste; akční tlačítko = šťouch do soupeře
  */
 export function createMeteorRain(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x1c0a0a, fogDensity: 0.011, hemiSky: 0xfdba74, hemiGround: 0x450a0a, sunColor: 0xfde68a, sunIntensity: 1.55 });
   sm.setArenaCamera(20, 16.5, 0, true);
   root.add(createSkyDome("volcano"));
@@ -26,18 +27,13 @@ export function createMeteorRain(ctx) {
 
   const floor = new THREE.Mesh(
     new THREE.CylinderGeometry(ARENA_R, ARENA_R + 0.6, 1.4, 32),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x78716c, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0x78716c, roughness: 0.8 })
   );
   floor.position.y = -0.7;
   floor.receiveShadow = true;
   root.add(floor);
 
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(ARENA_R - 0.12, 0.15, 8, 36),
-    new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.65, roughness: 0.3 })
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.03;
+  const rim = createArenaRim({ shape: "circle", radius: ARENA_R, color: 0xf59e0b, skirtColor: 0x292524, y: 0.05 });
   const centerMark = new THREE.Mesh(
     new THREE.RingGeometry(3.1, 3.35, 28),
     new THREE.MeshBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
@@ -63,24 +59,17 @@ export function createMeteorRain(ctx) {
   // Pool 12 meteoritů + výstražných kruhů
   const MAX_METEORS = 12;
   const meteors = [];
-  const warnGeo = new THREE.RingGeometry(0.1, 1.0, 22);
-  const fillGeo = new THREE.CircleGeometry(1.0, 22);
   const rockGeo = new THREE.DodecahedronGeometry(0.95, 0);
 
   for (let i = 0; i < MAX_METEORS; i++) {
     const group = new THREE.Group();
-    const outer = new THREE.Mesh(warnGeo, new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
-    outer.rotation.x = -Math.PI / 2;
-    outer.position.y = 0.04;
-    const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.42 }));
-    fill.rotation.x = -Math.PI / 2;
-    fill.position.y = 0.03;
+    const dz = createDangerZone(1.0, { color: 0xef4444, fillColor: 0xf97316 });
     const rock = new THREE.Mesh(rockGeo, new THREE.MeshStandardMaterial({ color: 0x451a03, emissive: 0xf97316, emissiveIntensity: 0.9, roughness: 0.6 }));
     rock.position.y = 14;
-    group.add(outer, fill, rock);
+    group.add(dz, rock);
     group.visible = false;
     root.add(group);
-    meteors.push({ x: 0, z: 0, r: 2.0, t: 0, dur: 1.2, active: false, group, outer, fill, rock });
+    meteors.push({ x: 0, z: 0, r: 2.0, t: 0, dur: 1.2, active: false, group, dz, rock });
   }
 
   function spawnMeteor() {
@@ -117,10 +106,14 @@ export function createMeteorRain(ctx) {
 
   let elapsed = 0;
   let spawnTimer = 0.7;
+  let trailAcc = 0;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.035;
+      if (emitTrail) trailAcc = 0;
       if (isHost) {
         spawnTimer -= dt;
         if (spawnTimer <= 0) {
@@ -161,7 +154,9 @@ export function createMeteorRain(ctx) {
                 o.stun = 0.35;
                 o.hitImmune = 1.35;
                 flashCharacterHit(meshes[o.id], 0.25);
-                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, 0xfef08a, 10, 6, 0.7);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfef08a, maxR: 2.5, duration: 0.26 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "ŠŤOUCH!", "#fde047", 0.95);
                 sfx.playHit();
               }
             }
@@ -182,7 +177,8 @@ export function createMeteorRain(ctx) {
           m.t += dt;
           if (m.t >= m.dur) {
             m.active = false;
-            particles.spawnBurst({ x: m.x, y: 0.7, z: m.z }, [0xef4444, 0xf97316, 0xfacc15], 24, 11, 1.2);
+            particles.spawnExplosion({ x: m.x, y: 0.7, z: m.z }, 1.05);
+            spawnShockwave?.({ x: m.x, y: 0.1, z: m.z }, { color: 0xf97316, maxR: m.r + 2.2, duration: 0.38 });
             sm.triggerShake(0.45, 0.24);
             sfx.playExplosion();
 
@@ -195,6 +191,7 @@ export function createMeteorRain(ctx) {
                   ps.hp -= 1;
                   ps.invuln = 1.0;
                   flashCharacterHit(meshes[ps.id], 0.35);
+                  spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, ps.hp <= 0 ? "💀 K.O.!" : "-1 ❤️", "#fca5a5", 1.15);
                   if (ps.hp <= 0) { ps.alive = false; aliveCount -= 1; }
                 }
                 const nx = d > 0.01 ? dx / d : 1, nz = d > 0.01 ? dz / d : 0;
@@ -216,22 +213,25 @@ export function createMeteorRain(ctx) {
         if (!m.active) continue;
         const p = Math.min(1, m.t / m.dur);
         m.group.position.set(m.x, 0, m.z);
-        m.outer.scale.set(m.r, m.r, 1);
-        m.fill.scale.set(Math.max(0.05, m.r * p), Math.max(0.05, m.r * p), 1);
+        m.dz.scale.set(m.r, 1, m.r);
+        updateDangerZone(m.dz, p, elapsed);
         m.rock.position.y = (1 - p) * 16 + 0.5;
         m.rock.rotation.x += dt * 6;
         m.rock.rotation.y += dt * 8;
         m.rock.scale.setScalar(m.r * 0.45);
+        if (emitTrail) {
+          trails?.emit({ x: m.x, y: m.rock.position.y + 0.4, z: m.z }, 0xf97316, Math.max(0.2, 0.34 * m.r * 0.45), 0.24);
+        }
       }
 
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = ps.alive && (ps.invuln <= 0 || Math.sin(elapsed * 26) > 0);
+        m.visible = ps.alive;
         if (ps.alive) {
           m.position.set(ps.x, 0, ps.z);
           m.rotation.y = ps.yaw;
-          animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId });
+          animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId, invuln: ps.invuln > 0 });
         }
       }
 
@@ -294,7 +294,7 @@ export function createMeteorRain(ctx) {
     },
 
     dispose() {
-      warnGeo.dispose(); fillGeo.dispose(); rockGeo.dispose();
+      rockGeo.dispose();
     },
   };
 }

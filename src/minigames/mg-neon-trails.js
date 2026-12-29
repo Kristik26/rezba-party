@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { getAvatar } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -11,7 +12,7 @@ import { sfx } from "../audio/sfx.js";
  * - Rychlost roste každých 10 s; akční tlačítko = krátký speed boost s cooldownem
  */
 export function createNeonTrails(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x030712, fogDensity: 0.009, hemiSky: 0x38bdf8, hemiGround: 0x0f172a, hemiIntensity: 0.55, sunColor: 0x67e8f9, sunIntensity: 0.9 });
   sm.setArenaCamera(23.5, 17, 0, true);
 
@@ -20,11 +21,12 @@ export function createNeonTrails(ctx) {
   const HALF = 10.5;
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(HALF * 2, 0.8, HALF * 2),
-    new THREE.MeshStandardMaterial({ color: 0x0b1224, roughness: 0.45, metalness: 0.35 })
+    new THREE.MeshStandardMaterial({ map: getTexture("cyber_metal"), color: 0x334155, roughness: 0.42, metalness: 0.45 })
   );
   floor.position.y = -0.4;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.12, halfD: HALF + 0.12, color: 0x06b6d4, skirtColor: 0x020617, y: 0.06 }));
 
   const grid = new THREE.GridHelper(HALF * 2, 21, 0x06b6d4, 0x164e63);
   grid.position.y = 0.02;
@@ -147,10 +149,14 @@ export function createNeonTrails(ctx) {
   }
 
   let elapsed = 0;
+  let trailAcc = 0;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.03;
+      if (emitTrail) trailAcc = 0;
       const baseSpeed = 5.4 + Math.floor(elapsed / 10) * 0.85;
 
       if (isHost) {
@@ -178,6 +184,8 @@ export function createNeonTrails(ctx) {
             ps.boost = 0.55;
             if (ps.id === myId) sfx.playHop();
             particles.spawnBurst({ x: ps.x, y: 0.6, z: ps.z }, getAvatar(players[ps.id].avatar).color, 8, 5, 0.7);
+            spawnShockwave?.({ x: ps.x, y: 0.1, z: ps.z }, { color: 0x22d3ee, maxR: 2.8, duration: 0.3 });
+            spawnPopup?.({ x: ps.x, y: 2.1, z: ps.z }, "⚡ BOOST!", "#38bdf8", 0.9);
           }
 
           const spd = baseSpeed * (ps.boost > 0 ? 1.6 : 1.0);
@@ -187,7 +195,9 @@ export function createNeonTrails(ctx) {
           if (isHazard(ps.x, ps.z, ps.id)) {
             ps.alive = false;
             aliveCount -= 1;
-            particles.spawnBurst({ x: ps.x, y: 0.9, z: ps.z }, [getAvatar(players[ps.id].avatar).color, 0xffffff, 0xfef08a], 24, 10, 1.2);
+            particles.spawnExplosion({ x: ps.x, y: 0.85, z: ps.z }, 1.15);
+            spawnShockwave?.({ x: ps.x, y: 0.1, z: ps.z }, { color: 0xef4444, maxR: 4.4, duration: 0.42 });
+            spawnPopup?.({ x: ps.x, y: 2.2, z: ps.z }, "💥 CRASH!", "#fca5a5", 1.15);
             sm.triggerShake(0.45, 0.25);
             sfx.playExplosion();
             continue;
@@ -214,7 +224,10 @@ export function createNeonTrails(ctx) {
         if (ps.alive) {
           m.position.set(ps.x, 0, ps.z);
           m.rotation.y = ps.yaw;
-          animateCharacterMesh(m, dt, elapsed, { speed: 7, active: id === myId });
+          animateCharacterMesh(m, dt, elapsed, { speed: 7, active: id === myId, dashing: ps.boost > 0 });
+          if (emitTrail && ps.boost > 0) {
+            trails?.emit({ x: ps.x, y: 0.55, z: ps.z }, getAvatar(players[ps.id].avatar).color, 0.34, 0.24);
+          }
         }
       }
 

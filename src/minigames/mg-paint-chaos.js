@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
-import { createSkyDome } from "../engine/textures.js";
+import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { getAvatar, clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -10,7 +11,7 @@ import { sfx } from "../audio/sfx.js";
  * - Akční tlačítko: barevná bomba (cooldown 5 s) — přebarví oblast 3×3 a lehce odhodí soupeře
  */
 export function createPaintChaos(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x0f172a, fogDensity: 0.009, hemiSky: 0xf8fafc, hemiGround: 0x334155, sunColor: 0xffffff, sunIntensity: 1.55 });
   sm.setArenaCamera(22.5, 16.5, 0, true);
   root.add(createSkyDome("tropical"));
@@ -26,19 +27,23 @@ export function createPaintChaos(ctx) {
   base.position.y = -0.55;
   base.receiveShadow = true;
   root.add(base);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.3, halfD: HALF + 0.3, color: 0x38bdf8, skirtColor: 0x0f172a, y: 0.06 }));
 
   const ids = Object.keys(players);
   const owner = new Array(N * N).fill(-1); // -1 = neutral, else index into ids
+  const prevOwner = new Array(N * N).fill(-1);
+  const tilePop = new Float32Array(N * N);
   const tileMeshes = [];
   const tileGeo = new THREE.BoxGeometry(TILE - 0.08, 0.22, TILE - 0.08);
   const neutralColor = 0xe2e8f0;
   const playerColors = ids.map((id) => getAvatar(players[id].avatar).color);
+  const gridTex = getTexture("arena_grid");
 
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       const m = new THREE.Mesh(
         tileGeo,
-        new THREE.MeshStandardMaterial({ color: neutralColor, roughness: 0.45 })
+        new THREE.MeshStandardMaterial({ map: gridTex, color: neutralColor, roughness: 0.42 })
       );
       m.position.set(-HALF + TILE * (c + 0.5), -0.06, -HALF + TILE * (r + 0.5));
       m.receiveShadow = true;
@@ -144,6 +149,8 @@ export function createPaintChaos(ctx) {
               }
             }
             particles.spawnBurst({ x: ps.x, y: 0.7, z: ps.z }, playerColors[ps.idx], 26, 9, 1.0);
+            spawnShockwave?.({ x: ps.x, y: 0.14, z: ps.z }, { color: playerColors[ps.idx], maxR: 4.0, duration: 0.36 });
+            spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, "🎨 BOMBA!", getAvatar(players[ps.id].avatar).hex, 1.15);
             sm.triggerShake(0.32, 0.2);
             sfx.playExplosion();
             for (const o of Object.values(pStates)) {
@@ -174,7 +181,9 @@ export function createPaintChaos(ctx) {
                 o.stun = 0.5;
                 o.hitImmune = 0.9;
                 flashCharacterHit(meshes[o.id], 0.3);
-                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.14, z: o.z }, { color: 0xfbbf24, maxR: 2.6, duration: 0.26 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "STUN!", "#fde047", 0.95);
                 landedHit = true;
               }
             }
@@ -191,9 +200,17 @@ export function createPaintChaos(ctx) {
         ctx.setAltCooldown?.(pStates[myId] ? pStates[myId].meleeCd / 1.3 : 0);
       }
 
-      // Synchronizuj barvy dlaždic
+      // Synchronizuj barvy dlaždic + animace vyskočení při přebarvení
       for (let i = 0; i < N * N; i++) {
         const oid = owner[i];
+        if (oid !== prevOwner[i]) {
+          prevOwner[i] = oid;
+          tilePop[i] = 1.0;
+        }
+        if (tilePop[i] > 0) {
+          tilePop[i] = Math.max(0, tilePop[i] - dt * 5.5);
+          tileMeshes[i].position.y = -0.06 + tilePop[i] * 0.14;
+        }
         tileMeshes[i].material.color.setHex(oid >= 0 ? playerColors[oid] : neutralColor);
       }
 

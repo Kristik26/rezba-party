@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
+import { getTexture } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -10,7 +12,7 @@ import { sfx } from "../audio/sfx.js";
  * - Akční tlačítko: světelný záblesk (oslepí blízké soupeře na 1,5 s, odhodí je a shodí 1 drahokam)
  */
 export function createDarkHunt(ctx) {
-  const { root, players, isHost, sm, particles, customOverlayEl, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, customOverlayEl, myId: initMyId } = ctx;
   sm.setAtmosphere({
     bg: 0x020308,
     fogDensity: 0.048,
@@ -24,11 +26,12 @@ export function createDarkHunt(ctx) {
   const HALF = 9.4;
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(HALF * 2 + 1, 0.8, HALF * 2 + 1),
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.1 })
+    new THREE.MeshStandardMaterial({ map: getTexture("cavern_floor"), color: 0x64748b, roughness: 0.84, metalness: 0.08 })
   );
   floor.position.y = -0.4;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.45, halfD: HALF + 0.45, color: 0x38bdf8, skirtColor: 0x020617, y: 0.06 }));
 
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
   for (const [x, z, w, d] of [
@@ -54,10 +57,18 @@ export function createDarkHunt(ctx) {
 
   const coneMesh = new THREE.Mesh(
     new THREE.ConeGeometry(2.6, 6.2, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false })
   );
   coneMesh.rotation.x = Math.PI / 2;
   root.add(coneMesh);
+
+  const beamDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(2.5, 22),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.1, depthWrite: false })
+  );
+  beamDisc.rotation.x = -Math.PI / 2;
+  beamDisc.position.y = 0.04;
+  root.add(beamDisc);
 
   // Blind flash overlay
   const blindEl = document.createElement("div");
@@ -85,15 +96,26 @@ export function createDarkHunt(ctx) {
   const MAX_GEMS = 12;
   const gems = [];
   const gemMeshes = [];
+  const gemHalos = [];
   const gemGeo = new THREE.OctahedronGeometry(0.45, 0);
+  const haloGeo = new THREE.RingGeometry(0.42, 0.62, 16);
   for (let i = 0; i < MAX_GEMS; i++) {
     const mat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.5 });
     const gm = new THREE.Mesh(gemGeo, mat);
     gm.position.set(0, 0.7, 0);
     gm.visible = false;
     root.add(gm);
+    const halo = new THREE.Mesh(
+      haloGeo,
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.set(0, 0.05, 0);
+    halo.visible = false;
+    root.add(halo);
     gems.push({ x: 0, z: 0, active: false, diamond: false });
     gemMeshes.push(gm);
+    gemHalos.push(halo);
   }
 
   function spawnGem(x = null, z = null, forceDiamond = false) {
@@ -162,6 +184,9 @@ export function createDarkHunt(ctx) {
           if (trig && ps.cd <= 0 && ps.blind <= 0) {
             ps.cd = 4.5;
             particles.spawnBurst({ x: ps.x, y: 1.2, z: ps.z }, [0xffffff, 0xfef08a], 24, 10, 0.9);
+            spawnShockwave?.({ x: ps.x, y: 0.12, z: ps.z }, { color: 0xfef08a, maxR: 4.4, duration: 0.36 });
+            spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, "⚡ BLESK!", "#fef08a", 1.1);
+            sm.triggerShake(0.28, 0.16);
             sfx.playExplosion();
             for (const o of Object.values(pStates)) {
               if (o.id === ps.id || o.blind > 0 || o.hitImmune > 0) continue;
@@ -173,6 +198,7 @@ export function createDarkHunt(ctx) {
                 o.vx += (dx / d) * 14;
                 o.vz += (dz / d) * 14;
                 flashCharacterHit(meshes[o.id], 0.35);
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "💫 OSLEPEN!", "#fca5a5", 1.0);
                 if (o.score > 0) {
                   o.score -= 1;
                   spawnGem(o.x + (dx / d) * 1.1, o.z + (dz / d) * 1.1, false);
@@ -189,7 +215,8 @@ export function createDarkHunt(ctx) {
               g.active = false;
               ps.score += g.diamond ? 3 : 1;
               if (ps.id === myId) sfx.playCoin();
-              particles.spawnBurst({ x: g.x, y: 0.9, z: g.z }, g.diamond ? 0xf0abfc : 0x22d3ee, 10, 6, 0.75);
+              particles.spawnSparkle({ x: g.x, y: 0.9, z: g.z }, g.diamond ? 0xf0abfc : 0x22d3ee, g.diamond ? 14 : 8);
+              spawnPopup?.({ x: g.x, y: 2.1, z: g.z }, g.diamond ? "+3 💠" : "+1 💎", g.diamond ? "#f0abfc" : "#67e8f9", g.diamond ? 1.15 : 0.95);
             }
           }
         }
@@ -205,6 +232,7 @@ export function createDarkHunt(ctx) {
         localSpot.target.position.set(fx, 0.2, fz);
         coneMesh.position.set(me.x + Math.sin(me.yaw) * 3.1, 0.65, me.z + Math.cos(me.yaw) * 3.1);
         coneMesh.rotation.set(Math.PI / 2, 0, -me.yaw);
+        beamDisc.position.set(me.x + Math.sin(me.yaw) * 3.8, 0.04, me.z + Math.cos(me.yaw) * 3.8);
         blindEl.style.opacity = me.blind > 0 ? String(Math.min(0.92, me.blind * 0.75)) : "0";
         sm.setFollowCamera(me, { height: 9.2, back: 8.8, lookY: 0.5, lookAhead: 1.4, xFactor: 0.78, zFactor: 0.78, lerp: 5.5, shadowHalf: 16 });
       }
@@ -224,13 +252,18 @@ export function createDarkHunt(ctx) {
       for (let i = 0; i < MAX_GEMS; i++) {
         const g = gems[i];
         const gm = gemMeshes[i];
+        const halo = gemHalos[i];
         gm.visible = g.active;
+        halo.visible = g.active;
         if (g.active) {
           gm.position.set(g.x, 0.72 + Math.sin(elapsed * 4 + i) * 0.16, g.z);
           gm.rotation.y += dt * 2.5;
           gm.scale.setScalar(g.diamond ? 1.45 : 0.95);
           gm.material.color.setHex(g.diamond ? 0xe879f9 : 0x22d3ee);
           gm.material.emissive.setHex(g.diamond ? 0xc026d3 : 0x0891b2);
+          halo.position.set(g.x, 0.05, g.z);
+          halo.scale.setScalar((g.diamond ? 1.35 : 1.0) * (1 + Math.sin(elapsed * 5 + i) * 0.15));
+          halo.material.color.setHex(g.diamond ? 0xe879f9 : 0x22d3ee);
         }
       }
 
@@ -288,6 +321,7 @@ export function createDarkHunt(ctx) {
 
     dispose() {
       gemGeo.dispose();
+      haloGeo.dispose();
     },
   };
 }

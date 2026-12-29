@@ -11,15 +11,18 @@ import { sfx } from "../audio/sfx.js";
  * - Akční tlačítko: šťouch do soupeře
  */
 export function createCrusherEscape(ctx) {
-  const { root, players, isHost, sm, particles, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x1c1917, fogDensity: 0.011, hemiSky: 0xfdba74, hemiGround: 0x292524, sunColor: 0xfde68a, sunIntensity: 1.55 });
   root.add(createSkyDome("volcano"));
 
   const HALF_X = 6.4;
   const FINISH_Z = -112;
+  const trackTex = getTexture("arena_stone").clone();
+  trackTex.needsUpdate = true;
+  trackTex.repeat.set(3, 26);
   const track = new THREE.Mesh(
     new THREE.BoxGeometry(HALF_X * 2 + 1.2, 0.8, 128),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ map: trackTex, color: 0x94a3b8, roughness: 0.78 })
   );
   track.position.set(0, -0.4, -56);
   track.receiveShadow = true;
@@ -84,11 +87,15 @@ export function createCrusherEscape(ctx) {
     { x: 2.6, z: -90, r: 2.1 },
   ];
   const swampMat = new THREE.MeshStandardMaterial({ color: 0x581c87, emissive: 0x3b0764, emissiveIntensity: 0.45, roughness: 0.25 });
+  const swampRingMat = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
   for (const s of swamps) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(s.r, 16), swampMat);
     m.rotation.x = -Math.PI / 2;
     m.position.set(s.x, 0.04, s.z);
-    root.add(m);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(s.r - 0.14, s.r + 0.08, 22), swampRingMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(s.x, 0.05, s.z);
+    root.add(m, ring);
   }
 
   // Zrychlovací šipky
@@ -123,6 +130,11 @@ export function createCrusherEscape(ctx) {
     sp.position.set(sx, 1.1, -1.7);
     crusher.add(sp);
   }
+  const warnStripMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false });
+  const warnStrip = new THREE.Mesh(new THREE.PlaneGeometry(HALF_X * 2, 2.0), warnStripMat);
+  warnStrip.rotation.x = -Math.PI / 2;
+  warnStrip.position.set(0, 0.05, -2.25);
+  crusher.add(warnStrip);
   let crusherZ = 4.8;
   crusher.position.set(0, 0, crusherZ);
   root.add(crusher);
@@ -163,10 +175,15 @@ export function createCrusherEscape(ctx) {
   }
 
   let elapsed = 0;
+  let trailAcc = 0;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.035;
+      if (emitTrail) trailAcc = 0;
+      warnStripMat.opacity = 0.28 + Math.sin(elapsed * 14) * 0.16;
       if (isHost) {
         const scrollSpeed = Math.min(5.9, 2.55 + elapsed * 0.08);
         crusherZ = Math.max(FINISH_Z + 2, crusherZ - scrollSpeed * dt);
@@ -183,9 +200,17 @@ export function createCrusherEscape(ctx) {
 
           const isBot = players[ps.id]?.isBot;
           const inp = isBot ? botInput(ps) : (inputs[ps.id] || { dx: 0, dy: 0, actionSeq: 0 });
+          const prevBoost = ps.boostLeft;
           const inSwamp = swamps.some((s) => Math.hypot(ps.x - s.x, ps.z - s.z) < s.r);
           const inBoostPad = boosts.some((b) => Math.hypot(ps.x - b.x, ps.z - b.z) < b.r);
-          if (inBoostPad) ps.boostLeft = 0.9;
+          if (inBoostPad) {
+            ps.boostLeft = 0.9;
+            if (prevBoost <= 0.15) {
+              spawnShockwave?.({ x: ps.x, y: 0.08, z: ps.z }, { color: 0x4ade80, maxR: 2.5, duration: 0.28 });
+              spawnPopup?.({ x: ps.x, y: 2.1, z: ps.z }, "⚡ BOOST!", "#86efac", 0.95);
+              if (ps.id === myId) sfx.playHop();
+            }
+          }
 
           const baseSpeed = (inSwamp ? 3.5 : 7.4) * (ps.boostLeft > 0 ? 1.55 : 1.0);
           const speed = ps.stun > 0 ? baseSpeed * 0.25 : baseSpeed;
@@ -207,7 +232,9 @@ export function createCrusherEscape(ctx) {
                 o.stun = 0.35;
                 o.hitImmune = 1.35;
                 flashCharacterHit(meshes[o.id], 0.25);
-                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, 0xfef08a, 10, 6, 0.8);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfef08a, maxR: 2.6, duration: 0.28 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "ŠŤOUCH!", "#fde047", 0.95);
                 sfx.playHit();
               }
             }
@@ -234,12 +261,16 @@ export function createCrusherEscape(ctx) {
           if (ps.z >= crusherZ - 1.35) {
             ps.alive = false;
             aliveCount -= 1;
-            particles.spawnBurst({ x: ps.x, y: 1.0, z: ps.z }, [0xef4444, 0xf97316], 20, 9, 1.1);
+            particles.spawnExplosion({ x: ps.x, y: 0.9, z: ps.z }, 1.1);
+            spawnShockwave?.({ x: ps.x, y: 0.1, z: ps.z }, { color: 0xef4444, maxR: 4.2, duration: 0.4 });
+            spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, "💥 DRTIČ!", "#fca5a5", 1.15);
             sm.triggerShake(0.42, 0.22);
             sfx.playExplosion();
           } else if (ps.z <= FINISH_Z + 0.8) {
             ps.finished = true;
             winner = true;
+            particles.spawnConfetti({ x: ps.x, y: 2.4, z: ps.z }, 28);
+            spawnPopup?.({ x: ps.x, y: 2.5, z: ps.z }, "🏆 CÍL!", "#fde047", 1.25);
             sfx.playGoblet();
           }
         }
@@ -263,6 +294,9 @@ export function createCrusherEscape(ctx) {
           m.position.set(ps.x, 0, ps.z);
           m.rotation.y = ps.yaw;
           animateCharacterMesh(m, dt, elapsed, { speed: Math.hypot(ps.vx || 0, ps.vz || 0), stunned: (ps.stun || 0) > 0, active: id === myId });
+          if (emitTrail && ps.boostLeft > 0) {
+            trails?.emit({ x: ps.x, y: 0.55, z: ps.z }, 0x4ade80, 0.28, 0.2);
+          }
         }
       }
 
@@ -315,6 +349,10 @@ export function createCrusherEscape(ctx) {
           label: pStates[id].finished ? "Cíl! 🏆" : pStates[id].alive ? `${Math.round(-pStates[id].bestZ)}m` : `Drtič (${Math.round(-pStates[id].bestZ)}m)`,
         }))
         .sort((a, b) => b.score - a.score);
+    },
+
+    dispose() {
+      trackTex.dispose();
     },
   };
 }

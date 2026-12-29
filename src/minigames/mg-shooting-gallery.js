@@ -8,7 +8,7 @@ import { sfx } from "../audio/sfx.js";
  * - Kdo ťukne dřív, vezme terč a bod (barevný zásah podle hráče)
  */
 export function createShootingGallery(ctx) {
-  const { root, players, isHost, sm, customOverlayEl, reportTap } = ctx;
+  const { root, players, isHost, sm, particles, customOverlayEl, reportTap } = ctx;
   sm.setAtmosphere({ bg: 0x0f172a, fogDensity: 0.01, hemiSky: 0x93c5fd, hemiGround: 0x1e293b, sunColor: 0xfde047, sunIntensity: 1.35 });
   sm.setArenaCamera(14, 18, 2, true);
   root.add(createSkyDome("sunset"));
@@ -81,8 +81,19 @@ export function createShootingGallery(ctx) {
       lane: t.lane,
       colorHex: av.hex,
       text: `${delta > 0 ? "+" : ""}${delta} ${players[playerId].name.slice(0, 6)}`,
+      kind: t.kind,
       ttl: 0.8,
     });
+    const wx = (t.x / 100 - 0.5) * 14;
+    const wy = 4.2 - t.lane * 2.1;
+    if (t.kind === "gold") {
+      particles?.spawnSparkle({ x: wx, y: wy, z: 0 }, 0xfacc15, 16);
+    } else if (t.kind === "bomb") {
+      particles?.spawnExplosion({ x: wx, y: wy, z: 0 }, 0.85);
+      sm.triggerShake(0.28, 0.16);
+      stageEl.classList.add("bomb-flash");
+      setTimeout(() => stageEl.classList.remove("bomb-flash"), 240);
+    }
     if (delta > 0) sfx.playCoin();
     else sfx.playBuzzer();
   }
@@ -117,11 +128,11 @@ export function createShootingGallery(ctx) {
     stageEl.querySelectorAll(".sg-hit-pop").forEach((n) => n.remove());
     for (const hp of hitPops) {
       const el = document.createElement("div");
-      el.className = "sg-hit-pop";
+      el.className = `sg-hit-pop ${hp.kind || "normal"}`;
       el.textContent = hp.text;
       el.style.background = hp.colorHex;
       el.style.left = `${hp.x}%`;
-      el.style.top = `${(hp.lane + 0.5) * 33.3}%`;
+      el.style.top = `calc(${(hp.lane + 0.5) * 33.3}% - ${(1 - hp.ttl / 0.8) * 26}px)`;
       el.style.opacity = String(Math.max(0, hp.ttl / 0.8));
       stageEl.appendChild(el);
     }
@@ -189,7 +200,7 @@ export function createShootingGallery(ctx) {
     getSnapshot() {
       return {
         targets: targets.map((t) => [t.id, t.lane, Number(t.x.toFixed(1)), t.kind]),
-        pops: hitPops.map((p) => [p.id, p.lane, Number(p.x.toFixed(1)), p.colorHex, p.text, Number(p.ttl.toFixed(2))]),
+        pops: hitPops.map((p) => [p.id, p.lane, Number(p.x.toFixed(1)), p.colorHex, p.text, Number(p.ttl.toFixed(2)), p.kind || "normal"]),
         scores: Object.fromEntries(ids.map((id) => [id, pStates[id].score])),
       };
     },
@@ -200,7 +211,7 @@ export function createShootingGallery(ctx) {
         targets = snap.targets.map(([id, lane, x, kind]) => ({ id, lane, x, kind, dir: 1, speed: 0 }));
       }
       if (snap.pops) {
-        hitPops = snap.pops.map(([id, lane, x, colorHex, text, ttl]) => ({ id, lane, x, colorHex, text, ttl }));
+        hitPops = snap.pops.map(([id, lane, x, colorHex, text, ttl, kind]) => ({ id, lane, x, colorHex, text, ttl, kind: kind || "normal" }));
       }
       if (snap.scores) {
         for (const [id, sc] of Object.entries(snap.scores)) {

@@ -1819,13 +1819,19 @@ html, body {
   background: linear-gradient(180deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 59, 0.92));
   border: 3px solid #f59e0b;
   border-radius: 22px;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58), inset 0 0 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 28px rgba(245, 158, 11, 0.28), 0 18px 46px rgba(0, 0, 0, 0.58), inset 0 0 32px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
   pointer-events: auto;
   touch-action: manipulation;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.sg-stage.bomb-flash {
+  border-color: #ef4444;
+  box-shadow: 0 0 38px rgba(239, 68, 68, 0.78), 0 18px 46px rgba(0, 0, 0, 0.58), inset 0 0 42px rgba(239, 68, 68, 0.35);
 }
 
 .sg-lane {
@@ -1863,6 +1869,12 @@ html, body {
   border-color: #fef08a;
   background: radial-gradient(circle, #fef9c3 20%, #f59e0b 75%, #b45309 100%);
   box-shadow: 0 0 22px rgba(250, 204, 21, 0.78);
+  animation: goldGlowPulse 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes goldGlowPulse {
+  0% { box-shadow: 0 0 14px rgba(250, 204, 21, 0.65); }
+  100% { box-shadow: 0 0 30px rgba(254, 240, 138, 0.98); }
 }
 .sg-target.bomb {
   width: 62px; height: 62px;
@@ -1885,6 +1897,16 @@ html, body {
   pointer-events: none;
   white-space: nowrap;
   z-index: 5;
+}
+
+.sg-hit-pop.gold {
+  border-color: #fef08a;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.85);
+}
+
+.sg-hit-pop.bomb {
+  border-color: #ef4444;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.85);
 }
 
 /* Zlatý zásek (#20) */
@@ -1910,6 +1932,28 @@ html, body {
   display: grid;
   place-items: center;
   filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.6));
+}
+
+.gn-dial.hit-good {
+  animation: dialHitGood 0.28s cubic-bezier(0.18, 1.45, 0.35, 1);
+}
+
+.gn-dial.hit-bad {
+  animation: dialHitBad 0.28s ease;
+}
+
+@keyframes dialHitGood {
+  0% { transform: scale(1); filter: drop-shadow(0 0 32px rgba(74, 222, 128, 0.95)); }
+  50% { transform: scale(1.07); filter: drop-shadow(0 0 40px rgba(74, 222, 128, 0.85)); }
+  100% { transform: scale(1); filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.6)); }
+}
+
+@keyframes dialHitBad {
+  0% { transform: translateX(0); filter: drop-shadow(0 0 26px rgba(239, 68, 68, 0.92)); }
+  25% { transform: translateX(-10px); }
+  55% { transform: translateX(10px); }
+  80% { transform: translateX(-5px); }
+  100% { transform: translateX(0); filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.6)); }
 }
 
 .gn-dial svg {
@@ -1978,6 +2022,13 @@ html, body {
   font-size: 12px;
   font-weight: 800;
   color: #f1f5f9;
+}
+
+.gn-rival-chip.is-me {
+  border-color: #facc15;
+  background: rgba(120, 53, 15, 0.72);
+  color: #fef08a;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
 }
 
 /* ===== Phase 1: Shared FX Popups, Transitions & Animated Countdown ===== */

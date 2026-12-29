@@ -9,7 +9,7 @@ import { sfx } from "../audio/sfx.js";
  * - Výhra: první na 15 bodů nebo nejvíce po 45 s
  */
 export function createGoldenNotch(ctx) {
-  const { root, players, isHost, sm, customOverlayEl, triggerActionTap } = ctx;
+  const { root, players, isHost, sm, particles, customOverlayEl, triggerActionTap } = ctx;
   sm.setAtmosphere({ bg: 0x1e1b4b, fogDensity: 0.01, hemiSky: 0xc4b5fd, hemiGround: 0x0f172a, sunColor: 0xfef08a, sunIntensity: 1.4 });
   sm.setArenaCamera(14, 18, 2, true);
   root.add(createSkyDome("night"));
@@ -41,6 +41,7 @@ export function createGoldenNotch(ctx) {
       <div class="gn-hint-pill" id="gn-hint">ŤUKNI NEBO MEZERNÍK V ZELENÉM!</div>
       <div class="gn-dial">
         <svg viewBox="0 0 220 220">
+          <circle cx="110" cy="110" r="102" fill="none" stroke="rgba(250,204,21,0.32)" stroke-width="3" stroke-dasharray="6 10"></circle>
           <circle cx="110" cy="110" r="88" fill="rgba(15,23,42,0.88)" stroke="rgba(255,255,255,0.18)" stroke-width="18"></circle>
           <path id="gn-arc" d="" fill="none" stroke="#22c55e" stroke-width="18" stroke-linecap="butt"></path>
           <line id="gn-needle" x1="110" y1="110" x2="110" y2="20" stroke="#fef08a" stroke-width="6" stroke-linecap="round"></line>
@@ -57,12 +58,20 @@ export function createGoldenNotch(ctx) {
   customOverlayEl.classList.remove("hidden");
 
   const tapArea = customOverlayEl.querySelector("#gn-tap-area");
+  const dialEl = customOverlayEl.querySelector(".gn-dial");
   const arcEl = customOverlayEl.querySelector("#gn-arc");
   const needleEl = customOverlayEl.querySelector("#gn-needle");
   const scoreEl = customOverlayEl.querySelector("#gn-score");
   const streakEl = customOverlayEl.querySelector("#gn-streak");
   const hintEl = customOverlayEl.querySelector("#gn-hint");
   const rivalsEl = customOverlayEl.querySelector("#gn-rivals");
+
+  function pulseDial(cls) {
+    if (!dialEl) return;
+    dialEl.classList.remove("hit-good", "hit-bad");
+    void dialEl.offsetWidth;
+    dialEl.classList.add(cls);
+  }
 
   const onTap = (e) => {
     e.preventDefault();
@@ -110,7 +119,11 @@ export function createGoldenNotch(ctx) {
       ps.stun = 1.0;
       ps.isTrap = false;
       ps.zoneStart = Math.floor(Math.random() * 360);
-      if (isLocal) sfx.playBuzzer();
+      if (isLocal) {
+        pulseDial("hit-bad");
+        sm.triggerShake(0.24, 0.14);
+        sfx.playBuzzer();
+      }
       return;
     }
     if (inZone(ps.angle, ps.zoneStart, ps.zoneWidth)) {
@@ -120,11 +133,20 @@ export function createGoldenNotch(ctx) {
       ps.speed = Math.min(340, ps.speed + 18);
       ps.zoneWidth = Math.max(26, ps.zoneWidth - 3.5);
       nextRound(ps);
-      if (isLocal) sfx.playCoin();
+      if (isLocal) {
+        pulseDial("hit-good");
+        particles?.spawnSparkle({ x: 0, y: 3.2, z: 0 }, 0x4ade80, 14);
+        if (ps.streak >= 5) particles?.spawnConfetti({ x: 0, y: 4.0, z: 0 }, 16);
+        sfx.playCoin();
+      }
     } else {
       ps.streak = 0;
       ps.stun = 1.0;
-      if (isLocal) sfx.playBuzzer();
+      if (isLocal) {
+        pulseDial("hit-bad");
+        sm.triggerShake(0.24, 0.14);
+        sfx.playBuzzer();
+      }
     }
   }
 
@@ -190,7 +212,7 @@ export function createGoldenNotch(ctx) {
       }
 
       rivalsEl.innerHTML = ids
-        .map((id) => `<span class="gn-rival-chip">${players[id].name}: <b>${pStates[id].score}</b></span>`)
+        .map((id) => `<span class="gn-rival-chip${id === myId ? " is-me" : ""}">${players[id].name}: <b>${pStates[id].score}</b></span>`)
         .join("");
 
       return {
