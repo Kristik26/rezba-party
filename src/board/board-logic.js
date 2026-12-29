@@ -15,6 +15,8 @@ import {
   uid,
 } from "../config/constants.js";
 import { BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, findTileBefore, getTile, shortestDistTo, undirectedTileDist } from "./board-map.js";
+import { BEJR_CONFIG, findBejrPath, getTerrainHeight, pickBejrSpawn, trimPathForBejrTurn } from "./bejr-nav.js";
+import { bejrVoice } from "../audio/bejr-voice.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -81,6 +83,8 @@ export class BoardController {
     const initialPool = chestPool.length > 0 ? chestPool : CHEST_SPOTS;
     const chestTileId = initialPool[Math.floor(Math.random() * initialPool.length)] ?? CHEST_SPOTS[0];
     const mimicTileId = mimicsEnabled ? this._pickNewChestTile(chestTileId) : null;
+    const startTile = getTile(0);
+    const bejrSpawn = mode === "board" ? pickBejrSpawn([{ x: startTile.x, z: startTile.z }]) : null;
 
     this.state = {
       screen: mode === "tournament" ? "minigame" : "board",
@@ -106,6 +110,20 @@ export class BoardController {
       bananas: {}, // tileId -> ownerId
       droppedKeys: {}, // tileId -> { amount, ownerId, colorHex, colorNum }
       reapers: {}, // tileId -> { ownerId, mode: "blood"|"keys" }
+      bejr: bejrSpawn ? {
+        active: true,
+        x: Number(bejrSpawn.x.toFixed(2)),
+        y: Number(bejrSpawn.y.toFixed(2)),
+        z: Number(bejrSpawn.z.toFixed(2)),
+        yaw: Number(Math.atan2(startTile.x - bejrSpawn.x, startTile.z - bejrSpawn.z).toFixed(2)),
+        state: "idle",
+        roll: null,
+        targetId: null,
+        path: null,
+        moveDur: 0,
+        moveId: null,
+        spawnAnnounced: false,
+      } : null,
       players,
       banner: null,
       lastFx: null,
@@ -187,6 +205,27 @@ export class BoardController {
         this._commit();
         await sleep(1700);
         if (token !== this._runToken) return;
+        if (this.state.bejr?.active && !this.state.bejr.spawnAnnounced) {
+          this.state.bejr.spawnAnnounced = true;
+          this.state.phase = "bejr_spawn";
+          const clipIdx = bejrVoice.pickClipIndex("spawn");
+          this._fx({
+            type: "bejr_spawn",
+            x: this.state.bejr.x,
+            y: this.state.bejr.y,
+            z: this.state.bejr.z,
+            voice: { category: "spawn", clipIdx },
+          });
+          this._setBanner(
+            "👹 BEJR-TROLL DORAZIL NA OSTROV!",
+            "Pozor! Na konci každého kola jde lovit nejbližšího hráče!",
+            "danger",
+            2400
+          );
+          this._commit();
+          await sleep(this._botMs(2100));
+          if (token !== this._runToken) return;
+        }
         this._announceTurn();
       })();
     }
@@ -1299,8 +1338,13 @@ export class BoardController {
   }
 
   async _advanceTurn() {
+    const token = this._runToken;
     this.state.turnIdx += 1;
     if (this.state.turnIdx >= this.state.order.length) {
+      if (this.state.mode === "board" && this.state.bejr?.active) {
+        await this._runBejrTurn(token);
+        if (token !== this._runToken) return;
+      }
       this.state.turnIdx = 0;
       this.state.activePlayerId = this.state.order[0];
       await this._triggerNextMinigame();
@@ -1308,6 +1352,155 @@ export class BoardController {
       this.state.activePlayerId = this.state.order[this.state.turnIdx];
       this._announceTurn();
     }
+  }
+
+  _findNearestAlivePlayerForBejr() {
+    const bejr = this.state?.bejr;
+    if (!bejr) return null;
+    const all = Object.values(this.state.players || {});
+    let pool = all.filter((p) => p && !p.ko && p.hp > 0 && p.tileId !== GRAVEYARD_TILE_ID);
+    if (pool.length === 0) {
+      pool = all.filter((p) => p && !p.ko && p.hp > 0);
+    }
+    if (pool.length === 0) return null;
+    let best = null;
+    let bestDist = Infinity;
+    for (const p of pool) {
+      const t = getTile(p.tileId);
+      const d = Math.hypot(t.x - bejr.x, t.z - bejr.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  async _runBejrTurn(token) {
+    const bejr = this.state?.bejr;
+    if (!bejr || !bejr.active) return;
+    const target = this._findNearestAlivePlayerForBejr();
+    if (!target) return;
+
+    const targetTile = getTile(target.tileId);
+
+    // Krok A: Zaměření a greet hláška
+    this.state.phase = "bejr_turn";
+    bejr.state = "turn_start";
+    bejr.targetId = target.id;
+    bejr.roll = null;
+    bejr.path = null;
+    bejr.yaw = Number(Math.atan2(targetTile.x - bejr.x, targetTile.z - bejr.z).toFixed(2));
+    const greetIdx = bejrVoice.pickClipIndex("greet");
+    this._fx({
+      type: "bejr_turn_start",
+      targetId: target.id,
+      voice: { category: "greet", clipIdx: greetIdx },
+    });
+    this._setBanner("👹 TAH BEJR-TROLLA!", `Zaměřil se na ${target.name}!`, "danger", 2000);
+    this._commit();
+    await sleep(this._botMs(1250));
+    if (token !== this._runToken) return;
+
+    // Krok B: Hod 2..5
+    const roll = BEJR_CONFIG.minRoll + Math.floor(Math.random() * (BEJR_CONFIG.maxRoll - BEJR_CONFIG.minRoll + 1));
+    const maxDist = roll * BEJR_CONFIG.stepUnit;
+    bejr.roll = roll;
+    this._fx({ type: "bejr_roll", roll, maxDist: Math.round(maxDist) });
+    this._setBanner(`👹 Bejr hodil ${roll}!`, `Rozbíhá se za ${target.name} (${Math.round(maxDist)} m)!`, "danger", 1800);
+    this._commit();
+    await sleep(this._botMs(950));
+    if (token !== this._runToken) return;
+
+    // Krok C: NavMesh pathfinding a pohyb po terénu
+    const rawPath = findBejrPath(bejr.x, bejr.z, targetTile.x, targetTile.z);
+    const move = trimPathForBejrTurn(
+      rawPath,
+      maxDist,
+      targetTile.x,
+      targetTile.z,
+      BEJR_CONFIG.attackRange,
+      BEJR_CONFIG.stopOffset
+    );
+    const moveDur = Number(clamp(move.totalDist / BEJR_CONFIG.runSpeed, 0.45, 2.8).toFixed(2));
+    bejr.state = "moving";
+    bejr.path = move.path.map((pt) => ({
+      x: Number(pt.x.toFixed(2)),
+      y: Number(pt.y.toFixed(2)),
+      z: Number(pt.z.toFixed(2)),
+    }));
+    bejr.moveDur = moveDur;
+    bejr.moveId = uid("bm");
+    bejr.x = Number(move.endX.toFixed(2));
+    bejr.y = Number((move.endY ?? getTerrainHeight(move.endX, move.endZ)).toFixed(2));
+    bejr.z = Number(move.endZ.toFixed(2));
+    bejr.yaw = Number(move.endYaw.toFixed(2));
+    this._commit();
+    await sleep(Math.round(moveDur * 1000) + 180);
+    if (token !== this._runToken) return;
+
+    // Krok D: Útok, pokud cíl dohnal
+    if (move.caught && !target.ko) {
+      bejr.yaw = Number(Math.atan2(targetTile.x - bejr.x, targetTile.z - bejr.z).toFixed(2));
+      bejr.state = "attacking";
+      bejr.path = null;
+      const atkIdx = bejrVoice.pickClipIndex("attack");
+      this._fx({
+        type: "bejr_attack",
+        targetId: target.id,
+        voice: { category: "attack", clipIdx: atkIdx },
+      });
+      this._setBanner("🔨 BEJR ÚTOČÍ!", `${target.name} dostal ránu palicí!`, "danger", 1800);
+      this._commit();
+      await sleep(430);
+      if (token !== this._runToken) return;
+
+      const prevTile = target.tileId;
+      const wasKo = target.ko;
+      const prevHp = target.hp;
+      const prevKeys = target.keys;
+      const hadShield = target.shield;
+      const dealt = this._dealDamage(target, BEJR_CONFIG.damage, null);
+      const realDmg = prevHp - target.hp;
+      const dropped = prevKeys - target.keys;
+      const justKo = !wasKo && target.ko;
+      const dx = targetTile.x - bejr.x;
+      const dz = targetTile.z - bejr.z;
+      const koIdx = justKo ? bejrVoice.pickClipIndex("knockout") : null;
+
+      this._fx({
+        type: "bejr_hit",
+        targetId: target.id,
+        dx,
+        dz,
+        dealt,
+        shielded: hadShield && !dealt,
+        realDmg,
+        dropped,
+        justKo,
+        fromTile: prevTile,
+        voice: justKo ? { category: "knockout", clipIdx: koIdx } : null,
+      });
+
+      if (justKo) {
+        this._setBanner(`💀 BEJR VYŘADIL ${target.name}!`, "Jde rovnou na Hřbitov!", "danger", 2400);
+      } else if (dealt) {
+        this._setBanner(`🔨 BEJR ZASÁHL ${target.name}!`, `-${realDmg} HP a silné odhození!`, "danger", 2000);
+      }
+      this._commit();
+      await sleep(this._botMs(justKo ? 1750 : 1250));
+      if (token !== this._runToken) return;
+    } else {
+      await sleep(this._botMs(550));
+      if (token !== this._runToken) return;
+    }
+
+    // Krok E: Čisté ukončení tahu Bejr-Trolla
+    bejr.state = "idle";
+    bejr.roll = null;
+    bejr.path = null;
+    bejr.targetId = null;
+    this._commit();
   }
 
   async _triggerNextMinigame() {
@@ -1435,6 +1628,10 @@ export class BoardController {
       }
     }
 
+    if (this.state.bejr?.active) {
+      const despawnIdx = bejrVoice.pickClipIndex("despawn");
+      this._fx({ type: "bejr_despawn", voice: { category: "despawn", clipIdx: despawnIdx } });
+    }
     this.state.bonusAwards = awards;
     this.state.screen = "game_over";
     this._commit();

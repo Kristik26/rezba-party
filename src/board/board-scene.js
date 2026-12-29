@@ -6,6 +6,9 @@ import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/wate
 import { PALETTE } from "../engine/palette.js";
 import { getAvatar } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
+import { createBejrMesh, animateBejrMesh } from "./bejr-mesh.js";
+import { getTerrainHeight } from "./bejr-nav.js";
+import { bejrVoice } from "../audio/bejr-voice.js";
 
 function distPtToSeg2D(px, pz, ax, az, bx, bz) {
   const vx = bx - ax;
@@ -782,6 +785,21 @@ export class BoardScene {
     this.lastGraveyardFx = new Map();
     this.fxQueue = [];
     this.popups = [];
+
+    // Bejr-Troll NPC boss
+    this.bejrMesh = null;
+    this.bejrTagEl = null;
+    this.bejrDiceEl = null;
+    this.bejrPos = new THREE.Vector3();
+    this.bejrYaw = 0;
+    this.bejrMode = "idle";
+    this.bejrActive = false;
+    this.bejrPhaseActive = false;
+    this.bejrMoveAnim = null;
+    this.bejrAttackAnim = null;
+    this.bejrRollDisplay = null;
+    this.bejrFootstepTimer = 0;
+    this._lastBejrMoveId = null;
 
     this._buildEnvironment();
     this._bindCameraControls();
@@ -1581,6 +1599,10 @@ export class BoardScene {
       this.resetCameraToActive();
     }
     this._lastPhaseSeen = state.phase;
+    this.bejrPhaseActive = state.phase === "bejr_turn" || state.phase === "bejr_spawn";
+    if (this.bejrPhaseActive && this.freeCamActive && this._camPointers.size === 0) {
+      this.resetCameraToActive();
+    }
     this.activePlayerId = state.activePlayerId || null;
     if (state.chestTileId !== undefined && state.chestTileId !== this.currentChestTile) {
       this._placeChest(state.chestTileId);
@@ -1831,14 +1853,160 @@ export class BoardScene {
       }
     }
 
+    this._syncBejr(state.bejr);
+
     if (state.lastFx && state.lastFx.id !== this._lastFxId) {
       this._lastFxId = state.lastFx.id;
       this.playFx(state.lastFx);
     }
   }
 
+  _syncBejr(b) {
+    if (!b || !b.active) {
+      this.bejrActive = false;
+      this.bejrMoveAnim = null;
+      this.bejrAttackAnim = null;
+      this.bejrRollDisplay = null;
+      if (this.bejrMesh) this.bejrMesh.visible = false;
+      if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
+      if (this.bejrDiceEl) this.bejrDiceEl.style.display = "none";
+      return;
+    }
+
+    if (!this.bejrMesh) {
+      this.bejrMesh = createBejrMesh();
+      this.root.add(this.bejrMesh);
+    }
+    if (!this.bejrTagEl) {
+      const tag = document.createElement("div");
+      tag.className = "bejr-tag";
+      tag.textContent = "👹 BEJR-TROLL";
+      this.overlayEl.appendChild(tag);
+      this.bejrTagEl = tag;
+    }
+    if (!this.bejrDiceEl) {
+      const db = document.createElement("div");
+      db.className = "bejr-dice-badge";
+      this.overlayEl.appendChild(db);
+      this.bejrDiceEl = db;
+    }
+
+    if (!this.bejrActive) {
+      this.bejrPos.set(b.x, b.y ?? getTerrainHeight(b.x, b.z), b.z);
+      this.bejrYaw = b.yaw || 0;
+    }
+    this.bejrActive = true;
+    this.bejrMesh.visible = true;
+
+    const prevRoll = this.bejrRollDisplay;
+    this.bejrRollDisplay = b.roll ?? null;
+    if (this.bejrRollDisplay !== null && this.bejrRollDisplay !== prevRoll && this.bejrDiceEl) {
+      this.bejrDiceEl.textContent = `🎲 ${this.bejrRollDisplay}`;
+      this.bejrDiceEl.classList.remove("pop");
+      void this.bejrDiceEl.offsetWidth;
+      this.bejrDiceEl.classList.add("pop");
+    }
+
+    if (b.state === "moving" && b.moveId && b.moveId !== this._lastBejrMoveId) {
+      this._lastBejrMoveId = b.moveId;
+      const rawPts = Array.isArray(b.path) ? b.path : Object.values(b.path || {});
+      if (rawPts.length >= 2) {
+        const pts = rawPts.map((pt) => ({ x: pt.x, y: pt.y ?? getTerrainHeight(pt.x, pt.z), z: pt.z }));
+        const segLens = [];
+        let totalLen = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+          segLens.push(l);
+          totalLen += l;
+        }
+        if (totalLen > 0.05) {
+          this.bejrMoveAnim = {
+            moveId: b.moveId,
+            path: pts,
+            segLens,
+            totalLen,
+            t: 0,
+            dur: Math.max(0.25, b.moveDur || 1.1),
+          };
+        } else {
+          this.bejrPos.set(b.x, b.y ?? getTerrainHeight(b.x, b.z), b.z);
+          this.bejrYaw = b.yaw ?? this.bejrYaw;
+        }
+      }
+    } else if (b.state !== "moving" && !this.bejrMoveAnim) {
+      this.bejrPos.lerp(new THREE.Vector3(b.x, b.y ?? getTerrainHeight(b.x, b.z), b.z), 0.35);
+      if (typeof b.yaw === "number") this.bejrYaw = b.yaw;
+    }
+  }
+
   playFx(fx) {
     if (!fx) return;
+    if (fx.voice?.category) {
+      bejrVoice.play(fx.voice.category, fx.voice.clipIdx);
+    }
+    if (fx.type === "bejr_spawn") {
+      this.focusCameraOn(fx.x, (fx.y ?? 0.2) + 1.4, fx.z, 2.2);
+      this.particles.spawnBurst({ x: fx.x, y: (fx.y ?? 0.2) + 0.9, z: fx.z }, [0xef4444, 0xfacc15, 0xffffff], 28, 10, 1.25);
+      this.sm.triggerShake(0.55, 0.35);
+      return;
+    }
+    if (fx.type === "bejr_turn_start") {
+      this.focusCameraOn(this.bejrPos.x, this.bejrPos.y + 1.2, this.bejrPos.z, 1.6);
+      this.particles.spawnBurst({ x: this.bejrPos.x, y: this.bejrPos.y + 0.8, z: this.bejrPos.z }, [0xef4444, 0xf97316], 18, 7, 0.9);
+      return;
+    }
+    if (fx.type === "bejr_roll") {
+      sfx.playDiceTick();
+      this.particles.spawnBurst({ x: this.bejrPos.x, y: this.bejrPos.y + 3.0, z: this.bejrPos.z }, [0xfacc15, 0xfef08a, 0xffffff], 14, 6, 0.85);
+      this.spawnPopup(this.bejrPos.x, this.bejrPos.y + 3.4, this.bejrPos.z, `🎲 ${fx.roll}!`, "#fde047");
+      return;
+    }
+    if (fx.type === "bejr_attack") {
+      this.bejrAttackAnim = { t: 0, dur: 0.95 };
+      const tRec = fx.targetId ? this.pawns.get(fx.targetId) : null;
+      if (tRec) {
+        const mx = (this.bejrPos.x + tRec.pos.x) * 0.5;
+        const mz = (this.bejrPos.z + tRec.pos.z) * 0.5;
+        this.focusCameraOn(mx, this.bejrPos.y + 1.2, mz, 1.9);
+      } else {
+        this.focusCameraOn(this.bejrPos.x, this.bejrPos.y + 1.2, this.bejrPos.z, 1.8);
+      }
+      return;
+    }
+    if (fx.type === "bejr_hit") {
+      const tRec = fx.targetId ? this.pawns.get(fx.targetId) : null;
+      if (tRec) {
+        if (fx.shielded) {
+          this.particles.spawnBurst(tRec.pos.clone().add(new THREE.Vector3(0, 1.1, 0)), [0x67e8f9, 0xe0f2fe, 0xffffff], 22, 9, 1.0);
+          this.spawnPopup(tRec.pos.x, tRec.pos.y + 2.4, tRec.pos.z, "🛡️ ZABLOKOVÁNO!", "#67e8f9");
+          sfx.playHeal();
+        } else if (fx.dealt) {
+          this.triggerPawnKnockback(fx.targetId, 1.55, fx.dx, fx.dz);
+          const hitPos = tRec.pos.clone().add(new THREE.Vector3(0, 0.9, 0));
+          this.particles.spawnBurst(hitPos, [0xef4444, 0xf97316, 0xfacc15, 0xffffff], 36, 13, 1.35);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.95, 0.28, 8, 24),
+            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.95 })
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.copy(hitPos);
+          this.root.add(ring);
+          this.fxQueue.push({ mesh: ring, type: "shockwave", t: 0, dur: 0.52 });
+          this.sm.triggerShake(0.9, 0.45);
+          sfx.playExplosion();
+          const txt = fx.dropped > 0 ? `-${fx.realDmg} HP • -${fx.dropped} 🔑` : `-${fx.realDmg} HP`;
+          this.spawnPopup(tRec.pos.x, tRec.pos.y + 2.45, tRec.pos.z, txt, "#fca5a5");
+          if (fx.justKo) {
+            this.lastGraveyardFx.set(fx.targetId, performance.now());
+            this._spawnGraveyardSoul(fx.fromTile, GRAVEYARD_TILE_ID);
+          }
+        }
+      }
+      return;
+    }
+    if (fx.type === "bejr_despawn") {
+      return;
+    }
     if (fx.type === "dice") {
       this.dieSpinning = true;
       this.dieTargetPlayerId = fx.playerId;
@@ -2623,6 +2791,88 @@ export class BoardScene {
       }
     }
 
+    // Aktualizace a animace Bejr-Trolla po NavMesh trase
+    if (this.bejrActive && this.bejrMesh) {
+      let bejrSpeed = 0;
+      if (this.bejrMoveAnim) {
+        const ma = this.bejrMoveAnim;
+        ma.t += dt;
+        const p = Math.min(1, ma.t / ma.dur);
+        const targetDist = p * ma.totalLen;
+        let acc = 0;
+        let cx = ma.path[ma.path.length - 1].x;
+        let cz = ma.path[ma.path.length - 1].z;
+        for (let i = 0; i < ma.segLens.length; i++) {
+          const sl = ma.segLens[i];
+          if (acc + sl >= targetDist || i === ma.segLens.length - 1) {
+            const k = sl > 0.0001 ? Math.max(0, Math.min(1, (targetDist - acc) / sl)) : 1;
+            const a = ma.path[i];
+            const b = ma.path[i + 1];
+            cx = a.x + (b.x - a.x) * k;
+            cz = a.z + (b.z - a.z) * k;
+            if (sl > 0.01) {
+              this.bejrYaw = Math.atan2(b.x - a.x, b.z - a.z);
+            }
+            break;
+          }
+          acc += sl;
+        }
+        const cy = getTerrainHeight(cx, cz);
+        this.bejrPos.set(cx, cy, cz);
+        bejrSpeed = ma.totalLen / ma.dur;
+        this.bejrFootstepTimer -= dt;
+        if (this.bejrFootstepTimer <= 0) {
+          this.bejrFootstepTimer = 0.16;
+          this.particles.spawnDust({ x: cx, y: cy + 0.08, z: cz }, { count: 2, scale: 0.72 });
+        }
+        if (p >= 1) {
+          this.bejrMoveAnim = null;
+        }
+      }
+
+      let atkProgress = 0;
+      if (this.bejrAttackAnim) {
+        this.bejrAttackAnim.t += dt;
+        atkProgress = Math.min(1, this.bejrAttackAnim.t / this.bejrAttackAnim.dur);
+        if (atkProgress >= 1) this.bejrAttackAnim = null;
+      }
+
+      this.bejrMode = this.bejrAttackAnim ? "attack" : (this.bejrMoveAnim ? "run" : "idle");
+      this.bejrMesh.position.copy(this.bejrPos);
+      // Plynulé otočení podle směru běhu/cíle
+      let dYaw = this.bejrYaw - this.bejrMesh.rotation.y;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      this.bejrMesh.rotation.y += dYaw * Math.min(1, dt * 12);
+
+      animateBejrMesh(this.bejrMesh, dt, elapsed, {
+        mode: this.bejrMode,
+        speed: bejrSpeed,
+        attackProgress: atkProgress,
+      });
+
+      if (this.bejrTagEl) {
+        const bp = this.sm.projectToScreen(this.bejrPos.x, this.bejrPos.y + 3.05, this.bejrPos.z);
+        this.bejrTagEl.style.display = !isLobby && bp.visible ? "block" : "none";
+        this.bejrTagEl.style.left = `${bp.x}px`;
+        this.bejrTagEl.style.top = `${bp.y}px`;
+      }
+      if (this.bejrDiceEl) {
+        const showDice = !isLobby && this.bejrRollDisplay !== null;
+        const dp = this.sm.projectToScreen(this.bejrPos.x, this.bejrPos.y + 3.85, this.bejrPos.z);
+        this.bejrDiceEl.style.display = showDice && dp.visible ? "block" : "none";
+        this.bejrDiceEl.style.left = `${dp.x}px`;
+        this.bejrDiceEl.style.top = `${dp.y}px`;
+      }
+
+      if (this.bejrPhaseActive && !isLobby) {
+        focusTarget.copy(this.bejrPos);
+      }
+    } else {
+      if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
+      if (this.bejrDiceEl) this.bejrDiceEl.style.display = "none";
+    }
+
     if (!isLobby && this.chest) {
       this._ensureOverlayBadge();
       const cp = this.sm.projectToScreen(this.chest.position.x, this.chest.position.y + 2.9, this.chest.position.z);
@@ -2740,5 +2990,7 @@ export class BoardScene {
     }
     if (this.chestBadge) this.chestBadge.style.display = "none";
     if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
+    if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
+    if (this.bejrDiceEl) this.bejrDiceEl.style.display = "none";
   }
 }

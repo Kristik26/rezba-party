@@ -14,6 +14,7 @@ import { createTransport } from "./network/transport.js";
 import { getEffectiveFirebaseConfig } from "./config/firebase-config.js";
 import { uid } from "./config/constants.js";
 import { bgm } from "./audio/bgm.js";
+import { bejrVoice } from "./audio/bejr-voice.js";
 
 class RezbaPartyApp {
   constructor() {
@@ -199,6 +200,7 @@ class RezbaPartyApp {
   }
 
   async leaveRoom() {
+    bejrVoice.stop();
     this.boardCtrl?.stop();
     this.mgManager?.stop();
     this.boardHUD.hide();

@@ -59,6 +59,7 @@ export class BoardHUD {
       ov: this.overview,
       fc: this.freeCam,
       fb: Boolean(state.fastBots),
+      bj: state.bejr ? `${state.bejr.state}:${state.bejr.roll || ""}:${state.bejr.targetId || ""}` : "",
       m: sfx.isMuted(),
       bm: bgm.isMuted(),
       or: state.orderRolls || {},
@@ -211,6 +212,12 @@ export class BoardHUD {
       `;
     } else if (state.phase === "moving" && state.diceValue) {
       bottomHtml = `<div class="dice-readout">${state.stepsLeft}</div>`;
+    } else if (state.phase === "bejr_spawn") {
+      bottomHtml = `<div class="turn-banner-chip bejr-chip">👹 Bejr-Troll dorazil na ostrov!</div>`;
+    } else if (state.phase === "bejr_turn") {
+      const targetName = state.bejr?.targetId ? (state.players[state.bejr.targetId]?.name || "?") : "?";
+      const rollTxt = state.bejr?.roll ? ` • 🎲 ${state.bejr.roll}` : "";
+      bottomHtml = `<div class="turn-banner-chip bejr-chip">👹 Tah Bejr-Trolla • Cíl: ${targetName}${rollTxt}</div>`;
     } else if (active) {
       bottomHtml = `<div class="turn-banner-chip">${active.isBot ? "🤖" : "⏳"} Hraje: ${active.name}</div>`;
     }

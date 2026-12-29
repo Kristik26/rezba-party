@@ -2148,3 +2148,53 @@ html, body {
   0% { transform: translateX(-16px); opacity: 0; }
   100% { transform: translateX(0); opacity: 1; }
 }
+
+/* ===== Bejr-Troll Boss UI ===== */
+.bejr-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  display: none;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.94), rgba(30, 11, 14, 0.96));
+  border: 2px solid #facc15;
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.65), 0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+.bejr-dice-badge {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  display: none;
+  background: linear-gradient(135deg, #ef4444, #991b1b);
+  border: 2px solid #fde047;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  padding: 4px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.72), 0 6px 14px rgba(0, 0, 0, 0.6);
+}
+
+.bejr-dice-badge.pop {
+  animation: bejrDicePop 0.34s cubic-bezier(0.18, 1.5, 0.35, 1) both;
+}
+
+@keyframes bejrDicePop {
+  0% { transform: translate(-50%, -80%) scale(0.45); opacity: 0; }
+  100% { transform: translate(-50%, -100%) scale(1); opacity: 1; }
+}
+
+.bejr-chip {
+  border: 2px solid #ef4444 !important;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.9), rgba(15, 23, 42, 0.92)) !important;
+  color: #fef08a !important;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.45);
+}
