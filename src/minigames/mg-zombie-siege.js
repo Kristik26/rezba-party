@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -11,18 +12,19 @@ import { sfx } from "../audio/sfx.js";
  * - Výhra: poslední přeživší nebo nejvyšší skóre po 3:00
  */
 export function createZombieSiege(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x172554, fogDensity: 0.0085, hemiSky: 0xdbeafe, hemiGround: 0x334155, sunColor: 0xe2e8f0, sunIntensity: 1.55 });
   root.add(createSkyDome("night"));
 
   const ARENA_R = 13.8;
   const floor = new THREE.Mesh(
     new THREE.CylinderGeometry(ARENA_R, ARENA_R + 1.0, 1.4, 32),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 })
+    new THREE.MeshStandardMaterial({ map: getTexture("cavern_floor"), color: 0x94a3b8, roughness: 0.82 })
   );
   floor.position.y = -0.7;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "circle", radius: ARENA_R, color: 0x22c55e, skirtColor: 0x1e293b, y: 0.05 }));
 
   // 4 kamenné barikády
   const barMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xd6d3d1, roughness: 0.72 });
@@ -178,6 +180,7 @@ export function createZombieSiege(ctx) {
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      gateMat.opacity = 0.4 + Math.sin(elapsed * 5) * 0.2;
       const wave = 1 + Math.floor(elapsed / 25);
 
       if (isHost) {
@@ -190,6 +193,8 @@ export function createZombieSiege(ctx) {
           spawnZombie(wave, true);
           nextBossAt += 30;
           particles.spawnBurst({ x: 0, y: 2.5, z: -ARENA_R + 1 }, [0xef4444, 0xfacc15], 20, 8, 1.1);
+          spawnShockwave?.({ x: 0, y: 0.15, z: -ARENA_R + 1.2 }, { color: 0xef4444, maxR: 5.0, duration: 0.48 });
+          spawnPopup?.({ x: 0, y: 2.8, z: -ARENA_R + 1.2 }, "👹 BOSS GOLEM!", "#fca5a5", 1.3);
           sfx.playExplosion();
         }
 
@@ -215,6 +220,8 @@ export function createZombieSiege(ctx) {
             ps.cd = 1.1;
             ps.shockT = 0.28;
             particles.spawnBurst({ x: ps.x, y: 0.6, z: ps.z }, [0xfacc15, 0xfef08a], 14, 8, 0.8);
+            spawnShockwave?.({ x: ps.x, y: 0.15, z: ps.z }, { color: 0xfacc15, maxR: 3.6, duration: 0.3 });
+            sm.triggerShake(0.18, 0.1);
             sfx.playHit();
             // Zranění zombií
             for (const z of zombies) {
@@ -229,8 +236,15 @@ export function createZombieSiege(ctx) {
                   z.active = false;
                   ps.kills += 1;
                   ps.score += z.type === 2 ? 10 : 2;
-                  particles.spawnBurst({ x: z.x, y: 0.9, z: z.z }, z.type === 2 ? [0xef4444, 0xfacc15] : 0x22c55e, 14, 7, 0.9);
-                  if (z.type === 2) spawnMed(z.x, z.z);
+                  particles.spawnSparks({ x: z.x, y: 0.9, z: z.z }, z.type === 2 ? 18 : 10);
+                  if (z.type === 2) {
+                    particles.spawnExplosion({ x: z.x, y: 1.0, z: z.z }, 1.0);
+                    spawnShockwave?.({ x: z.x, y: 0.12, z: z.z }, { color: 0xef4444, maxR: 4.5, duration: 0.42 });
+                    spawnPopup?.({ x: z.x, y: 2.5, z: z.z }, "+10 💀 BOSS!", "#fde047", 1.25);
+                    spawnMed(z.x, z.z);
+                  } else {
+                    spawnPopup?.({ x: z.x, y: 2.0, z: z.z }, "+2 🧟", "#86efac", 0.9);
+                  }
                 }
               }
             }
@@ -271,7 +285,8 @@ export function createZombieSiege(ctx) {
               m.active = false;
               ps.hp = Math.min(5, ps.hp + 1);
               if (ps.id === myId) sfx.playHeal();
-              particles.spawnBurst({ x: m.x, y: 0.8, z: m.z }, 0x4ade80, 12, 6, 0.8);
+              particles.spawnSparkle({ x: m.x, y: 0.9, z: m.z }, 0x4ade80, 14);
+              spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, "+1 ❤️", "#86efac", 1.1);
             }
           }
         }
@@ -312,6 +327,8 @@ export function createZombieSiege(ctx) {
               ps.vz += (dz / d) * 12;
               flashCharacterHit(meshes[ps.id], 0.35);
               particles.spawnBurst({ x: ps.x, y: 1.0, z: ps.z }, 0xef4444, 14, 7, 0.9);
+              spawnShockwave?.({ x: ps.x, y: 0.12, z: ps.z }, { color: 0xef4444, maxR: 2.8, duration: 0.28 });
+              spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, ps.hp <= 0 ? "💀 K.O.!" : "-1 ❤️", "#fca5a5", 1.1);
               sm.triggerShake(0.4, 0.22);
               sfx.playHit();
               if (ps.hp <= 0) ps.alive = false;
@@ -363,13 +380,14 @@ export function createZombieSiege(ctx) {
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = ps.alive && (ps.invuln <= 0 || Math.sin(elapsed * 26) > 0);
+        m.visible = ps.alive;
         if (ps.alive) {
           m.position.set(ps.x, 0, ps.z);
           m.rotation.y = ps.yaw;
           animateCharacterMesh(m, dt, elapsed, {
             speed: Math.hypot(ps.vx || 0, ps.vz || 0),
             stunned: (ps.stun || 0) > 0,
+            invuln: ps.invuln > 0,
             active: id === myId,
           });
         }

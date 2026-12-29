@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -9,23 +10,25 @@ import { sfx } from "../audio/sfx.js";
  * 6 pirátských děl pálí napříč dřevěnou palubou! Uhýbej koulím pomocí sprintu a sbírej dublony (+5 b.).
  */
 export function createCannonDodge(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x7c2d12, fogDensity: 0.011, hemiSky: 0xfed7aa, hemiGround: 0x3b0764, sunColor: 0xfde047, sunIntensity: 1.6 });
   sm.setArenaCamera(17.5, 17.5, 0, true);
 
   root.add(createSkyDome("sunset"));
 
-  const waterTex = getTexture("water");
-  const sea = new THREE.Mesh(
-    new THREE.PlaneGeometry(110, 110),
-    new THREE.MeshStandardMaterial({ map: waterTex, color: 0x0369a1, roughness: 0.25, metalness: 0.22 })
-  );
+  // Dřevěná pirátská paluba
+  const HALF = 7.6;
+  const seaMat = createStylizedWaterMaterial({
+    deepColor: 0x0c4a6e,
+    shallowColor: 0x0284c7,
+    foamColor: 0xe0f2fe,
+    islands: [[0, 0, HALF * 1.15]],
+  });
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(130, 130), seaMat);
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = -2.2;
   root.add(sea);
 
-  // Dřevěná pirátská paluba
-  const HALF = 7.6;
   const deck = new THREE.Mesh(
     new THREE.BoxGeometry(HALF * 2, 1.2, HALF * 2),
     new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.78 })
@@ -44,6 +47,14 @@ export function createCannonDodge(ctx) {
     const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d), railMat);
     r.position.set(x, 0.25, z);
     root.add(r);
+  }
+  const bollardGeo = new THREE.CylinderGeometry(0.32, 0.38, 0.85, 8);
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.28 });
+  for (const [bx, bz] of [[-HALF, -HALF], [HALF, -HALF], [-HALF, HALF], [HALF, HALF]]) {
+    const bol = new THREE.Mesh(bollardGeo, bollardMat);
+    bol.position.set(bx, 0.42, bz);
+    bol.castShadow = true;
+    root.add(bol);
   }
 
   // 6 Pirátských děl kolem paluby
@@ -102,6 +113,7 @@ export function createCannonDodge(ctx) {
   let fireTimer = 1.1;
   let coinTimer = 1.5;
   let elapsed = 0;
+  let trailAcc = 0;
 
   function syncBalls() {
     const keep = new Set(balls.map((b) => b.id));
@@ -180,7 +192,10 @@ export function createCannonDodge(ctx) {
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
-      waterTex.offset.x += dt * 0.03;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.03;
+      if (emitTrail) trailAcc = 0;
+      updateWaterMaterial(seaMat, elapsed);
 
       if (isHost) {
         fireTimer -= dt;
@@ -206,7 +221,9 @@ export function createCannonDodge(ctx) {
             const cd = cannonDefs[w.cIdx];
             const spd = 11.5 + elapsed * 0.16;
             balls.push({ id: seq++, x: cd.x, z: cd.z, vx: cd.dx * spd, vz: cd.dz * spd });
-            particles.spawnBurst({ x: cd.x + cd.dx * 1.1, y: 0.8, z: cd.z + cd.dz * 1.1 }, [0xf97316, 0xfef08a, 0x94a3b8], 10, 6, 0.8);
+            particles.spawnSmoke({ x: cd.x + cd.dx * 1.1, y: 0.9, z: cd.z + cd.dz * 1.1 }, 8);
+            particles.spawnSparks({ x: cd.x + cd.dx * 1.1, y: 0.85, z: cd.z + cd.dz * 1.1 }, 10);
+            spawnShockwave?.({ x: cd.x + cd.dx * 1.0, y: 0.12, z: cd.z + cd.dz * 1.0 }, { color: 0xf97316, maxR: 2.4, duration: 0.26 });
             sfx.playExplosion();
             warnings.splice(i, 1);
           }
@@ -244,7 +261,12 @@ export function createCannonDodge(ctx) {
             ps.invuln = 0.35;
             ps.vx = Math.sin(ps.yaw) * 16.5;
             ps.vz = Math.cos(ps.yaw) * 16.5;
-            particles.spawnBurst({ x: ps.x, y: 0.6, z: ps.z }, 0x38bdf8, 8, 5, 0.7);
+            particles.spawnDust({ x: ps.x, y: 0.15, z: ps.z }, 8);
+            trails?.emitDashTrail(
+              { x: ps.x, y: 0.7, z: ps.z },
+              { x: ps.x - Math.sin(ps.yaw) * 1.5, y: 0.7, z: ps.z - Math.cos(ps.yaw) * 1.5 },
+              0x38bdf8
+            );
             sfx.playHop();
           }
 
@@ -264,7 +286,9 @@ export function createCannonDodge(ctx) {
                 o.stun = 0.5;
                 o.hitImmune = 0.95;
                 flashCharacterHit(meshes[o.id], 0.3);
-                particles.spawnBurst({ x: o.x, y: 1.0, z: o.z }, [0xfef08a, 0xef4444], 12, 7, 0.7);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfbbf24, maxR: 2.6, duration: 0.26 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "STUN!", "#fde047", 0.95);
                 landedHit = true;
               }
             }
@@ -279,7 +303,8 @@ export function createCannonDodge(ctx) {
             if (Math.hypot(ps.x - coins[i].x, ps.z - coins[i].z) < 1.15) {
               ps.bonus += 5;
               sfx.playCoin();
-              particles.spawnBurst({ x: coins[i].x, y: 0.9, z: coins[i].z }, 0xfacc15, 10, 5, 0.7);
+              particles.spawnSparkle({ x: coins[i].x, y: 0.9, z: coins[i].z }, 0xfacc15, 12);
+              spawnPopup?.({ x: coins[i].x, y: 2.1, z: coins[i].z }, "+5 🪙", "#fde047", 1.05);
               coins.splice(i, 1);
             }
           }
@@ -292,7 +317,9 @@ export function createCannonDodge(ctx) {
                 ps.hp -= 1;
                 ps.invuln = 1.0;
                 flashCharacterHit(meshes[ps.id], 0.35);
-                particles.spawnBurst({ x: ps.x, y: 0.9, z: ps.z }, [0xef4444, 0xf97316], 18, 7, 1.0);
+                particles.spawnExplosion({ x: ps.x, y: 0.9, z: ps.z }, 0.95);
+                spawnShockwave?.({ x: ps.x, y: 0.12, z: ps.z }, { color: 0xef4444, maxR: 3.6, duration: 0.34 });
+                spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, ps.hp <= 0 ? "💀 K.O.!" : "-1 ❤️", "#fca5a5", 1.15);
                 sm.triggerShake(0.4, 0.2);
                 sfx.playHit();
                 balls.splice(i, 1);
@@ -317,6 +344,11 @@ export function createCannonDodge(ctx) {
         if (active) cm.userData.warnLine.material.opacity = Math.sin(elapsed * 26) > 0 ? 0.65 : 0.2;
       });
       syncBalls();
+      if (emitTrail) {
+        for (const b of balls) {
+          trails?.emit({ x: b.x, y: 0.72, z: b.z }, 0xf97316, 0.28, 0.22);
+        }
+      }
       syncCoins();
 
       for (const id of ids) {
@@ -328,6 +360,7 @@ export function createCannonDodge(ctx) {
         animateCharacterMesh(m, dt, elapsed, {
           speed: Math.hypot(ps.vx || 0, ps.vz || 0),
           stunned: (ps.stun || 0) > 0,
+          invuln: ps.invuln > 0,
           active: id === myId,
         });
       }
@@ -351,7 +384,7 @@ export function createCannonDodge(ctx) {
         players: Object.fromEntries(
           Object.entries(pStates).map(([id, p]) => [
             id,
-            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), yaw: Number(p.yaw.toFixed(2)), hp: p.hp, a: p.alive ? 1 : 0, dt: p.deathTime || 0, bn: p.bonus, cd: Number(p.cd.toFixed(2)), mcd: Number(p.meleeCd.toFixed(2)), st: p.stun > 0 ? 1 : 0 },
+            { x: Number(p.x.toFixed(2)), z: Number(p.z.toFixed(2)), yaw: Number(p.yaw.toFixed(2)), hp: p.hp, a: p.alive ? 1 : 0, dt: p.deathTime || 0, bn: p.bonus, i: Number(p.invuln.toFixed(2)), cd: Number(p.cd.toFixed(2)), mcd: Number(p.meleeCd.toFixed(2)), st: p.stun > 0 ? 1 : 0 },
           ])
         ),
       };
@@ -376,6 +409,7 @@ export function createCannonDodge(ctx) {
           ps.alive = Boolean(sp.a);
           ps.deathTime = sp.dt;
           ps.bonus = sp.bn;
+          ps.invuln = sp.i || 0;
           ps.cd = sp.cd || 0;
           ps.meleeCd = sp.mcd || 0;
           ps.stun = sp.st ? 0.25 : 0;

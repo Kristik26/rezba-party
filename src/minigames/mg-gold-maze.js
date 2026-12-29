@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -31,7 +32,7 @@ const MAZE_GRID = [
 ];
 
 export function createGoldMaze(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x0f766e, fogDensity: 0.0085, hemiSky: 0xd1fae5, hemiGround: 0x064e3b, sunColor: 0xfef08a, sunIntensity: 1.55 });
   root.add(createSkyDome("temple"));
 
@@ -43,11 +44,12 @@ export function createGoldMaze(ctx) {
   // Podlaha chrámového labyrintu
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(N * CELL + 1.2, 0.8, N * CELL + 1.2),
-    new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xe7d3a8, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0xe7d3a8, roughness: 0.78 })
   );
   floor.position.y = -0.4;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.45, halfD: HALF + 0.45, color: 0xfacc15, skirtColor: 0x064e3b, y: 0.06 }));
 
   const cellToWorld = (r, c) => ({
     x: -HALF + (c + 0.5) * CELL,
@@ -58,8 +60,8 @@ export function createGoldMaze(ctx) {
   const walls = [];
   const openCells = [];
   const wallGeo = new THREE.BoxGeometry(CELL, 1.35, CELL);
-  const wallMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x6b7280, roughness: 0.85 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8c8273, roughness: 0.85 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xb8aa90, roughness: 0.78 });
 
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
@@ -273,10 +275,18 @@ export function createGoldMaze(ctx) {
   let elapsed = 0;
   let spawnTimer = 1.6;
   let nextRelicAt = 25;
+  let fxAcc = 0;
+  let fxTick = 0;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      fxAcc += dt;
+      const emitFx = fxAcc >= 0.045;
+      if (emitFx) {
+        fxAcc = 0;
+        fxTick += 1;
+      }
       portalRings.forEach((pr, idx) => { pr.rotation.z += dt * (idx === 0 ? 2.5 : -2.5); });
 
       if (isHost) {
@@ -330,6 +340,12 @@ export function createGoldMaze(ctx) {
             ps.cd = 1.4;
             ps.vx = Math.sin(ps.yaw) * 14.5;
             ps.vz = Math.cos(ps.yaw) * 14.5;
+            particles.spawnDust({ x: ps.x, y: 0.15, z: ps.z }, 7);
+            trails?.emitDashTrail(
+              { x: ps.x, y: 0.7, z: ps.z },
+              { x: ps.x - Math.sin(ps.yaw) * 1.4, y: 0.7, z: ps.z - Math.cos(ps.yaw) * 1.4 },
+              0xfef08a
+            );
             sfx.playHit();
             for (const o of Object.values(pStates)) {
               if (o.id === ps.id || o.stun > 0 || o.hitImmune > 0) continue;
@@ -341,6 +357,9 @@ export function createGoldMaze(ctx) {
                 o.vx = (dx / d) * 11;
                 o.vz = (dz / d) * 11;
                 flashCharacterHit(meshes[o.id], 0.3);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfbbf24, maxR: 2.6, duration: 0.28 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "STUN!", "#fde047", 0.95);
                 const drop = Math.min(2, o.score);
                 o.score -= drop;
                 for (let k = 0; k < drop; k++) spawnPickup(o.x + (Math.random() - 0.5) * 1.4, o.z + (Math.random() - 0.5) * 1.4, false, o.id);
@@ -357,10 +376,14 @@ export function createGoldMaze(ctx) {
             if (Math.hypot(ps.x - portalA.x, ps.z - portalA.z) < 0.95) {
               ps.x = portalB.x; ps.z = portalB.z; ps.portalCd = 3.0;
               particles.spawnBurst({ x: ps.x, y: 1.0, z: ps.z }, 0x22d3ee, 14, 7, 0.9);
+              spawnShockwave?.({ x: ps.x, y: 0.12, z: ps.z }, { color: 0x22d3ee, maxR: 3.2, duration: 0.34 });
+              spawnPopup?.({ x: ps.x, y: 2.2, z: ps.z }, "🌀 PORTÁL!", "#67e8f9", 1.0);
               if (ps.id === myId) sfx.playHop();
             } else if (Math.hypot(ps.x - portalB.x, ps.z - portalB.z) < 0.95) {
               ps.x = portalA.x; ps.z = portalA.z; ps.portalCd = 3.0;
               particles.spawnBurst({ x: ps.x, y: 1.0, z: ps.z }, 0x22d3ee, 14, 7, 0.9);
+              spawnShockwave?.({ x: ps.x, y: 0.12, z: ps.z }, { color: 0x22d3ee, maxR: 3.2, duration: 0.34 });
+              spawnPopup?.({ x: ps.x, y: 2.2, z: ps.z }, "🌀 PORTÁL!", "#67e8f9", 1.0);
               if (ps.id === myId) sfx.playHop();
             }
           }
@@ -375,6 +398,10 @@ export function createGoldMaze(ctx) {
               const nx = d > 0.01 ? dx / d : 1, nz = d > 0.01 ? dz / d : 0;
               ps.vx = nx * 13; ps.vz = nz * 13;
               flashCharacterHit(meshes[ps.id], 0.35);
+              particles.spawnExplosion({ x: ps.x, y: 0.85, z: ps.z }, 0.9);
+              spawnShockwave?.({ x: ps.x, y: 0.12, z: ps.z }, { color: 0xef4444, maxR: 3.6, duration: 0.35 });
+              spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, "🪨 GOLEM!", "#fca5a5", 1.15);
+              sm.triggerShake(0.35, 0.2);
               const lost = Math.min(3, ps.score);
               ps.score -= lost;
               for (let k = 0; k < lost; k++) spawnPickup(ps.x + (Math.random() - 0.5) * 1.6, ps.z + (Math.random() - 0.5) * 1.6, false, ps.id);
@@ -389,7 +416,8 @@ export function createGoldMaze(ctx) {
               pk.active = false;
               ps.score += pk.chest ? 5 : 1;
               if (ps.id === myId) sfx.playCoin();
-              particles.spawnBurst({ x: pk.x, y: 0.8, z: pk.z }, pk.chest ? 0x10b981 : 0xfacc15, 10, 5, 0.7);
+              particles.spawnSparkle({ x: pk.x, y: 0.85, z: pk.z }, pk.chest ? 0x10b981 : 0xfacc15, pk.chest ? 12 : 7);
+              spawnPopup?.({ x: pk.x, y: 2.0, z: pk.z }, pk.chest ? "+5 💎" : "+1 🪙", pk.chest ? "#6ee7b7" : "#fde047", pk.chest ? 1.1 : 0.9);
             }
           }
 
@@ -397,7 +425,9 @@ export function createGoldMaze(ctx) {
           if (relic.active && Math.hypot(ps.x - relic.x, ps.z - relic.z) < 1.28 && ps.stun <= 0) {
             relic.active = false;
             ps.score += 10;
-            particles.spawnBurst({ x: relic.x, y: 1.5, z: relic.z }, [0xfacc15, 0xfef08a, 0x38bdf8], 28, 10, 1.2);
+            particles.spawnConfetti({ x: relic.x, y: 2.0, z: relic.z }, 22);
+            spawnShockwave?.({ x: relic.x, y: 0.12, z: relic.z }, { color: 0xfacc15, maxR: 5.0, duration: 0.44 });
+            spawnPopup?.({ x: relic.x, y: 2.5, z: relic.z }, "+10 ✨ RELIKVIE!", "#fde047", 1.25);
             sfx.playGoblet();
           }
 
@@ -410,12 +440,16 @@ export function createGoldMaze(ctx) {
       for (const g of golems) {
         g.mesh.position.set(g.x, 0.72 + Math.sin(elapsed * 5) * 0.1, g.z);
         g.mesh.rotation.y += dt * 1.8;
+        if (emitFx) trails?.emit({ x: g.x, y: 0.72, z: g.z }, 0xef4444, 0.28, 0.24);
       }
       relicGroup.visible = relic.active;
       if (relic.active) {
         relicGroup.position.set(relic.x, 0, relic.z);
         relicOrb.rotation.y += dt * 2.8;
         relicOrb.position.y = 1.05 + Math.sin(elapsed * 4) * 0.2;
+        if (emitFx && fxTick % 4 === 0) {
+          particles.spawnSparkle({ x: relic.x + (Math.random() - 0.5) * 1.1, y: 1.1, z: relic.z + (Math.random() - 0.5) * 1.1 }, 0xfacc15, 2);
+        }
       }
       for (let i = 0; i < MAX_PICKUPS; i++) {
         const pk = pickups[i];
@@ -445,12 +479,13 @@ export function createGoldMaze(ctx) {
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = !(ps.hitImmune > 0 && ps.stun <= 0) || Math.sin(elapsed * 24) > 0;
+        m.visible = true;
         m.position.set(ps.x, 0, ps.z);
         m.rotation.y = ps.yaw;
         animateCharacterMesh(m, dt, elapsed, {
           speed: Math.hypot(ps.vx || 0, ps.vz || 0),
           stunned: (ps.stun || 0) > 0,
+          invuln: ps.hitImmune > 0 && ps.stun <= 0,
           active: id === myId,
         });
       }

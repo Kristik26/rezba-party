@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createDangerZone, updateDangerZone, createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -9,7 +10,7 @@ import { sfx } from "../audio/sfx.js";
  * Sbírej klíče (+1) a rubíny (+3) a uhýbej meteoritům. Náraz od soupeře nebo meteoritu shodí lup!
  */
 export function createMeteorCoins(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x312e81, fogDensity: 0.012, hemiSky: 0xfde68a, hemiGround: 0x1e1b4b, sunColor: 0xfed7aa, sunIntensity: 1.55 });
   sm.setArenaCamera(17.5, 16.5, 0, true);
 
@@ -18,7 +19,7 @@ export function createMeteorCoins(ctx) {
   const R = 8.8;
   const floor = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R + 0.8, 1.0, 28),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.74 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0x94a3b8, roughness: 0.74 })
   );
   floor.position.y = -0.5;
   floor.receiveShadow = true;
@@ -34,12 +35,7 @@ export function createMeteorCoins(ctx) {
     root.add(p);
   }
 
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(R, 0.25, 8, 32),
-    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.3 })
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.05;
+  const rim = createArenaRim({ shape: "circle", radius: R, color: 0xfacc15, skirtColor: 0x1e1b4b, y: 0.05 });
   root.add(rim);
 
   const ids = Object.keys(players);
@@ -64,6 +60,7 @@ export function createMeteorCoins(ctx) {
   let spawnCoinT = 0.2;
   let spawnMetT = 1.0;
   let elapsed = 0;
+  let trailAcc = 0;
 
   function syncPickups() {
     const keep = new Set(pickups.map((p) => p.id));
@@ -94,7 +91,7 @@ export function createMeteorCoins(ctx) {
     }
   }
 
-  function syncMeteors() {
+  function syncMeteors(emitTrail) {
     const keep = new Set(meteors.map((x) => x.id));
     for (const [id, m] of meteorMeshes.entries()) {
       if (!keep.has(id)) { root.remove(m); meteorMeshes.delete(id); }
@@ -107,14 +104,9 @@ export function createMeteorCoins(ctx) {
           new THREE.DodecahedronGeometry(0.75, 0),
           new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.7, roughness: 0.6 })
         );
-        const warn = new THREE.Mesh(
-          new THREE.RingGeometry(0.25, 2.0, 20),
-          new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
-        );
-        warn.rotation.x = -Math.PI / 2;
-        warn.position.y = 0.05;
-        g.add(rock, warn);
-        g.userData = { rock, warn };
+        const dz = createDangerZone(2.0, { color: 0xef4444, fillColor: 0xf97316 });
+        g.add(rock, dz);
+        g.userData = { rock, dz };
         root.add(g);
         meteorMeshes.set(mt.id, g);
       }
@@ -122,7 +114,10 @@ export function createMeteorCoins(ctx) {
       g.position.set(mt.x, 0, mt.z);
       g.userData.rock.position.y = (1 - p) * 14 + 0.6;
       g.userData.rock.rotation.x += 0.08;
-      g.userData.warn.scale.setScalar(0.35 + p * 0.65);
+      updateDangerZone(g.userData.dz, p, elapsed);
+      if (emitTrail) {
+        trails?.emit({ x: mt.x, y: g.userData.rock.position.y + 0.35, z: mt.z }, 0xf97316, 0.28, 0.22);
+      }
     }
   }
 
@@ -156,6 +151,9 @@ export function createMeteorCoins(ctx) {
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.035;
+      if (emitTrail) trailAcc = 0;
       if (isHost) {
         spawnCoinT -= dt;
         if (spawnCoinT <= 0 && pickups.length < 12) {
@@ -176,7 +174,8 @@ export function createMeteorCoins(ctx) {
           const mt = meteors[i];
           mt.t += dt;
           if (mt.t >= mt.dur) {
-            particles.spawnBurst({ x: mt.x, y: 0.6, z: mt.z }, [0xef4444, 0xf97316, 0xfacc15], 20, 8, 1.0);
+            particles.spawnExplosion({ x: mt.x, y: 0.65, z: mt.z }, 1.0);
+            spawnShockwave?.({ x: mt.x, y: 0.1, z: mt.z }, { color: 0xf97316, maxR: 3.4, duration: 0.35 });
             sm.triggerShake(0.32, 0.2);
             sfx.playExplosion();
             for (const ps of Object.values(pStates)) {
@@ -186,6 +185,7 @@ export function createMeteorCoins(ctx) {
                 ps.hitImmune = 1.8;
                 ps.score = Math.max(0, ps.score - 2);
                 flashCharacterHit(meshes[ps.id], 0.35);
+                spawnPopup?.({ x: ps.x, y: 2.2, z: ps.z }, "-2 💫", "#fca5a5", 1.05);
               }
             }
             meteors.splice(i, 1);
@@ -217,6 +217,12 @@ export function createMeteorCoins(ctx) {
             ps.cd = 1.25;
             ps.vx = Math.sin(ps.yaw) * 14;
             ps.vz = Math.cos(ps.yaw) * 14;
+            particles.spawnDust({ x: ps.x, y: 0.15, z: ps.z }, 7);
+            trails?.emitDashTrail(
+              { x: ps.x, y: 0.7, z: ps.z },
+              { x: ps.x - Math.sin(ps.yaw) * 1.4, y: 0.7, z: ps.z - Math.cos(ps.yaw) * 1.4 },
+              0xfef08a
+            );
             for (const o of Object.values(pStates)) {
               if (o.id === ps.id || o.stun > 0 || o.hitImmune > 0) continue;
               const dx = o.x - ps.x, dz = o.z - ps.z;
@@ -230,6 +236,9 @@ export function createMeteorCoins(ctx) {
                 o.score -= steal;
                 ps.score += steal;
                 flashCharacterHit(meshes[o.id], 0.25);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfacc15, maxR: 2.6, duration: 0.26 });
+                spawnPopup?.({ x: ps.x, y: 2.3, z: ps.z }, steal > 0 ? `+${steal} 🪙` : "STUN!", "#fde047", 1.0);
                 sfx.playHit();
               }
             }
@@ -240,7 +249,8 @@ export function createMeteorCoins(ctx) {
             if (Math.hypot(ps.x - pk.x, ps.z - pk.z) < 1.15) {
               ps.score += pk.kind === "gem" ? 3 : 1;
               sfx.playCoin();
-              particles.spawnBurst({ x: pk.x, y: 0.9, z: pk.z }, pk.kind === "gem" ? 0xf43f5e : 0xfacc15, 10, 5, 0.7);
+              particles.spawnSparkle({ x: pk.x, y: 0.9, z: pk.z }, pk.kind === "gem" ? 0xf43f5e : 0xfacc15, pk.kind === "gem" ? 12 : 8);
+              spawnPopup?.({ x: pk.x, y: 2.1, z: pk.z }, pk.kind === "gem" ? "+3 💎" : "+1 🪙", pk.kind === "gem" ? "#fda4af" : "#fde047", pk.kind === "gem" ? 1.1 : 0.95);
               pickups.splice(i, 1);
             }
           }
@@ -249,16 +259,17 @@ export function createMeteorCoins(ctx) {
       }
 
       syncPickups();
-      syncMeteors();
+      syncMeteors(emitTrail);
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = !(ps.hitImmune > 0 && ps.stun <= 0) || Math.sin(elapsed * 24) > 0;
+        m.visible = true;
         m.position.set(ps.x, 0, ps.z);
         m.rotation.y = ps.yaw;
         animateCharacterMesh(m, dt, elapsed, {
           speed: Math.hypot(ps.vx || 0, ps.vz || 0),
           stunned: (ps.stun || 0) > 0,
+          invuln: ps.hitImmune > 0 && ps.stun <= 0,
           active: id === myId,
         });
       }

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createDangerZone, updateDangerZone, createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -8,7 +9,7 @@ import { sfx } from "../audio/sfx.js";
  * Kruhová plošina nad lávou, která se postupně zmenšuje, prší na ni bomby a hráči se mohou šťouchat.
  */
 export function createBombArena(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x3b0a0a, fogDensity: 0.012, hemiSky: 0xffedd5, hemiGround: 0x450a0a, sunColor: 0xfed7aa, sunIntensity: 1.48 });
   sm.setArenaCamera(18.5, 17.5, 0, true);
 
@@ -39,11 +40,14 @@ export function createBombArena(ctx) {
   let arenaR = INITIAL_R;
   const platform = new THREE.Mesh(
     new THREE.CylinderGeometry(INITIAL_R, INITIAL_R + 0.5, 1.4, 30),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0x94a3b8, roughness: 0.72 })
   );
   platform.position.y = -0.7;
   platform.receiveShadow = true;
   root.add(platform);
+
+  const rim = createArenaRim({ shape: "circle", radius: INITIAL_R, color: 0xef4444, skirtColor: 0x292524, y: 0.05 });
+  root.add(rim);
 
   const dangerRing = new THREE.Mesh(
     new THREE.RingGeometry(INITIAL_R - 0.55, INITIAL_R, 32),
@@ -97,14 +101,14 @@ export function createBombArena(ctx) {
     );
     ball.position.y = 0.55;
     ball.castShadow = true;
-    const warn = new THREE.Mesh(
-      new THREE.RingGeometry(0.2, 2.5, 24),
-      new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+    const spark = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
     );
-    warn.rotation.x = -Math.PI / 2;
-    warn.position.y = 0.04;
-    g.add(ball, warn);
-    g.userData = { ball, warn };
+    spark.position.y = 1.16;
+    const dz = createDangerZone(2.5, { color: 0xef4444, fillColor: 0xf97316 });
+    g.add(ball, spark, dz);
+    g.userData = { ball, spark, dz };
     return g;
   }
 
@@ -128,13 +132,15 @@ export function createBombArena(ctx) {
       m.userData.ball.position.y = b.y + 0.55;
       m.userData.ball.material.emissive.setHex(Math.sin(p * 26) > 0 ? 0xef4444 : 0x000000);
       m.userData.ball.material.emissiveIntensity = p * 1.4;
-      m.userData.warn.scale.setScalar(0.35 + p * 0.65);
-      m.userData.warn.material.opacity = 0.22 + p * 0.48;
+      m.userData.spark.position.y = b.y + 1.16;
+      m.userData.spark.scale.setScalar(0.85 + Math.sin(elapsed * 28 + b.id) * 0.35);
+      updateDangerZone(m.userData.dz, p, elapsed);
     }
   }
 
   function explodeBomb(b) {
-    particles.spawnBurst({ x: b.x, y: 0.7, z: b.z }, [0xef4444, 0xf97316, 0xfacc15], 24, 9.5, 1.1);
+    particles.spawnExplosion({ x: b.x, y: 0.7, z: b.z }, 1.1);
+    spawnShockwave?.({ x: b.x, y: 0.1, z: b.z }, { color: 0xf97316, maxR: 3.8, duration: 0.36 });
     sm.triggerShake(0.45, 0.25);
     sfx.playExplosion();
     if (!isHost) return;
@@ -267,6 +273,9 @@ export function createBombArena(ctx) {
                 o.stun = 0.35;
                 o.hitImmune = 1.25;
                 flashCharacterHit(meshes[o.id], 0.25);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfef08a, maxR: 2.5, duration: 0.26 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "ŠŤOUCH!", "#fde047", 0.95);
               }
             }
           }
@@ -275,7 +284,8 @@ export function createBombArena(ctx) {
           if (Math.hypot(ps.x, ps.z) > arenaR + 0.35) {
             ps.alive = false;
             ps.deathTime = elapsed;
-            particles.spawnBurst({ x: ps.x, y: 0.2, z: ps.z }, [0xf97316, 0xfacc15], 16, 6, 1.0);
+            particles.spawnExplosion({ x: ps.x, y: 0.3, z: ps.z }, 0.95);
+            spawnPopup?.({ x: ps.x, y: 2.1, z: ps.z }, "🔥 LÁVA!", "#fb923c", 1.15);
             sfx.playExplosion();
           }
         }
@@ -303,6 +313,7 @@ export function createBombArena(ctx) {
       // Vizuál arény
       const scale = arenaR / INITIAL_R;
       platform.scale.set(scale, 1, scale);
+      rim.scale.set(scale, 1, scale);
       dangerRing.scale.set(scale, scale, 1);
       syncBombMeshes();
 

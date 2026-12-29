@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { getAvatar } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -13,7 +14,7 @@ import { sfx } from "../audio/sfx.js";
  * - Výhra: první na 200 b. nebo nejvíce bodů po 3:00
  */
 export function createTowerConquest(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x1e3a8a, fogDensity: 0.008, hemiSky: 0xffedd5, hemiGround: 0x166534, sunColor: 0xfef08a, sunIntensity: 1.6 });
   root.add(createSkyDome("sunset"));
 
@@ -28,9 +29,10 @@ export function createTowerConquest(ctx) {
   island.position.y = -0.9;
   island.receiveShadow = true;
   root.add(island);
+  root.add(createArenaRim({ shape: "circle", radius: ISLAND_R, color: 0xf59e0b, skirtColor: 0x334155, y: 0.05 }));
 
   // Kamenné cesty křížem mezi věžemi
-  const pathMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xcbd5e1, roughness: 0.8 });
+  const pathMat = new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0xd6d3d1, roughness: 0.78 });
   const pathNS = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 22), pathMat);
   pathNS.position.y = 0.02;
   const pathEW = new THREE.Mesh(new THREE.BoxGeometry(22, 0.08, 2.6), pathMat);
@@ -145,10 +147,14 @@ export function createTowerConquest(ctx) {
 
   let elapsed = 0;
   let nextOrbAt = 24;
+  let trailAcc = 0;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      trailAcc += dt;
+      const emitTrail = trailAcc >= 0.035;
+      if (emitTrail) trailAcc = 0;
       const overdrive = elapsed >= 120; // Poslední 60 s = 2× body!
 
       if (isHost) {
@@ -182,7 +188,10 @@ export function createTowerConquest(ctx) {
                 tw.ownerId = cap.id;
                 tw.capProg = 1.0;
                 const col = getAvatar(players[cap.id]?.avatar).color;
-                particles.spawnBurst({ x: tw.x, y: 2.0, z: tw.z }, [col, 0xfacc15], 22, 8, 1.1);
+                particles.spawnSparkle({ x: tw.x, y: 2.4, z: tw.z }, col, 18);
+                spawnShockwave?.({ x: tw.x, y: 0.12, z: tw.z }, { color: col, maxR: tw.r + 2.4, duration: 0.42 });
+                spawnPopup?.({ x: tw.x, y: 3.2, z: tw.z }, "🏰 DOBYTO!", getAvatar(players[cap.id]?.avatar).hex, 1.2);
+                sm.triggerShake(0.28, 0.18);
                 sfx.playGoblet();
               }
             }
@@ -211,6 +220,12 @@ export function createTowerConquest(ctx) {
             ps.cd = 1.4;
             ps.vx = Math.sin(ps.yaw) * 15.5;
             ps.vz = Math.cos(ps.yaw) * 15.5;
+            particles.spawnDust({ x: ps.x, y: 0.15, z: ps.z }, 7);
+            trails?.emitDashTrail(
+              { x: ps.x, y: 0.7, z: ps.z },
+              { x: ps.x - Math.sin(ps.yaw) * 1.4, y: 0.7, z: ps.z - Math.cos(ps.yaw) * 1.4 },
+              0xfef08a
+            );
             sfx.playHit();
             for (const o of Object.values(pStates)) {
               if (o.id === ps.id || o.hitImmune > 0 || o.powerLeft > 0) continue;
@@ -222,6 +237,9 @@ export function createTowerConquest(ctx) {
                 o.stun = 0.6;
                 o.hitImmune = 1.6;
                 flashCharacterHit(meshes[o.id], 0.28);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfbbf24, maxR: 2.8, duration: 0.28 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "STUN!", "#fde047", 0.95);
               }
             }
           }
@@ -237,7 +255,9 @@ export function createTowerConquest(ctx) {
           if (powerOrb.active && Math.hypot(ps.x - powerOrb.x, ps.z - powerOrb.z) < 1.25) {
             powerOrb.active = false;
             ps.powerLeft = 8.0;
-            particles.spawnBurst({ x: powerOrb.x, y: 1.0, z: powerOrb.z }, [0x22d3ee, 0xffffff], 18, 7, 1.0);
+            particles.spawnSparkle({ x: powerOrb.x, y: 1.2, z: powerOrb.z }, 0x22d3ee, 18);
+            spawnShockwave?.({ x: powerOrb.x, y: 0.12, z: powerOrb.z }, { color: 0x22d3ee, maxR: 3.8, duration: 0.36 });
+            spawnPopup?.({ x: powerOrb.x, y: 2.3, z: powerOrb.z }, "⚡ POWER ORB!", "#67e8f9", 1.15);
             if (ps.id === myId) sfx.playCoin();
           }
 
@@ -281,15 +301,19 @@ export function createTowerConquest(ctx) {
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = !(ps.hitImmune > 0 && ps.stun <= 0) || Math.sin(elapsed * 24) > 0;
+        m.visible = true;
         m.position.set(ps.x, 0, ps.z);
         m.rotation.y = ps.yaw;
         animateCharacterMesh(m, dt, elapsed, {
           speed: Math.hypot(ps.vx || 0, ps.vz || 0),
           stunned: (ps.stun || 0) > 0,
+          invuln: (ps.hitImmune > 0 && ps.stun <= 0) || ps.powerLeft > 0,
           active: id === myId,
           hasCrown: ps.powerLeft > 0,
         });
+        if (emitTrail && ps.powerLeft > 0) {
+          trails?.emit({ x: ps.x, y: 0.6, z: ps.z }, 0x22d3ee, 0.28, 0.22);
+        }
       }
 
       return {

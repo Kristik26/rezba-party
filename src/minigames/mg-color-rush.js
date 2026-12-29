@@ -17,7 +17,7 @@ const COLORS = [
  * 6×6 barevná mřížka nad lávou! Doběhni na bezpečnou barvu dřív, než ostatní zmizí.
  */
 export function createColorRush(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml } = ctx;
   sm.setAtmosphere({ bg: 0x0f172a, fogDensity: 0.012, hemiSky: 0xf8fafc, hemiGround: 0x312e81, sunColor: 0xffffff, sunIntensity: 1.45 });
   sm.setArenaCamera(18.5, 16.5, 0, true);
 
@@ -36,13 +36,13 @@ export function createColorRush(ctx) {
   const STEP = 2.4;
   const HALF = ((N - 1) * STEP) / 2;
   const tileGeo = new THREE.BoxGeometry(2.26, 0.52, 2.26);
-  const discoTex = getTexture("disco");
+  const gridTex = getTexture("arena_grid");
   const tiles = [];
 
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       const colorIdx = (r * 3 + c) % COLORS.length;
-      const mat = new THREE.MeshStandardMaterial({ map: discoTex, color: COLORS[colorIdx].hex, roughness: 0.35, metalness: 0.1 });
+      const mat = new THREE.MeshStandardMaterial({ map: gridTex, color: COLORS[colorIdx].hex, roughness: 0.35, metalness: 0.1 });
       const mesh = new THREE.Mesh(tileGeo, mat);
       const x = c * STEP - HALF;
       const z = r * STEP - HALF;
@@ -51,6 +51,20 @@ export function createColorRush(ctx) {
       root.add(mesh);
       tiles.push({ idx: r * N + c, x, z, colorIdx, mesh });
     }
+  }
+
+  // Tenký zářící rám kolem 6×6 mřížky (bez plného dna, ať pod padajícími poli prosvítá láva)
+  const borderHalf = HALF + 1.38;
+  const railMat = new THREE.MeshStandardMaterial({ color: COLORS[0].hex, emissive: COLORS[0].hex, emissiveIntensity: 0.45, metalness: 0.55, roughness: 0.25 });
+  for (const [rx, rz, rw, rd] of [
+    [0, -borderHalf, borderHalf * 2 + 0.28, 0.28],
+    [0, borderHalf, borderHalf * 2 + 0.28, 0.28],
+    [-borderHalf, 0, 0.28, borderHalf * 2 + 0.28],
+    [borderHalf, 0, 0.28, borderHalf * 2 + 0.28],
+  ]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.24, rd), railMat);
+    rail.position.set(rx, 0.06, rz);
+    root.add(rail);
   }
 
   // Obří vznášející se barevný krystal uprostřed vysoko nad arénou
@@ -98,6 +112,8 @@ export function createColorRush(ctx) {
     });
     beacon.material.color.setHex(COLORS[safeColor].hex);
     beacon.material.emissive.setHex(COLORS[safeColor].hex);
+    railMat.color.setHex(COLORS[safeColor].hex);
+    railMat.emissive.setHex(COLORS[safeColor].hex);
   }
 
   function updatePrompt() {
@@ -153,6 +169,8 @@ export function createColorRush(ctx) {
         if (phase === "show" && phaseTimer <= 0) {
           phase = "drop";
           phaseTimer = 1.9;
+          sm.triggerShake(0.28, 0.16);
+          particles.spawnDust({ x: 0, y: 0.2, z: 0 }, 12);
           sfx.playExplosion();
         } else if (phase === "drop" && phaseTimer <= 0) {
           phase = "show";
@@ -198,6 +216,9 @@ export function createColorRush(ctx) {
                 o.stun = 0.35;
                 o.hitImmune = 1.25;
                 flashCharacterHit(meshes[o.id], 0.25);
+                particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfef08a, maxR: 2.5, duration: 0.26 });
+                spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "ŠŤOUCH!", "#fde047", 0.95);
               }
             }
           }
@@ -206,7 +227,8 @@ export function createColorRush(ctx) {
           if (!under || (phase === "drop" && under.colorIdx !== safeColor)) {
             ps.alive = false;
             ps.deathTime = elapsed;
-            particles.spawnBurst({ x: ps.x, y: 0.2, z: ps.z }, [0xef4444, 0xfacc15], 16, 6, 1.0);
+            particles.spawnExplosion({ x: ps.x, y: 0.3, z: ps.z }, 0.95);
+            spawnPopup?.({ x: ps.x, y: 2.1, z: ps.z }, "🔥 PÁD!", "#fca5a5", 1.15);
             sfx.playExplosion();
           }
         }
@@ -214,12 +236,22 @@ export function createColorRush(ctx) {
         if (aliveCount <= 1 && ids.length > 1) return { finished: true };
       }
 
-      // Animace dlaždic
+      // Animace dlaždic (+ třes nebezpečných polí těsně před propadem)
+      const jittering = phase === "show" && phaseTimer < 0.85;
       for (const t of tiles) {
         const shouldDrop = phase === "drop" && t.colorIdx !== safeColor;
         if (shouldDrop) {
+          t.mesh.position.x = t.x;
+          t.mesh.position.z = t.z;
           t.mesh.position.y = Math.max(-7, t.mesh.position.y - dt * 13);
         } else {
+          if (jittering && t.colorIdx !== safeColor) {
+            t.mesh.position.x = t.x + Math.sin(elapsed * 55 + t.idx) * 0.055;
+            t.mesh.position.z = t.z + Math.cos(elapsed * 49 + t.idx) * 0.055;
+          } else {
+            t.mesh.position.x = t.x;
+            t.mesh.position.z = t.z;
+          }
           t.mesh.position.y = THREE.MathUtils.lerp(t.mesh.position.y, -0.26, 0.25);
         }
       }

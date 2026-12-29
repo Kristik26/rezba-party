@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { TRIVIA_QUESTIONS } from "../config/constants.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -9,7 +10,7 @@ import { sfx } from "../audio/sfx.js";
  * Minihra 6: Past nebo poklad (Kvíz + bluff + šťouchání na 3 plošinách A/B/C)
  */
 export function createBluffDoors(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml } = ctx;
   sm.setAtmosphere({ bg: 0x172554, fogDensity: 0.012, hemiSky: 0xbfdbfe, hemiGround: 0x312e81, sunColor: 0xfef3c7, sunIntensity: 1.55 });
   sm.setArenaCamera(15.5, 16.5, 0, true);
 
@@ -40,6 +41,7 @@ export function createBluffDoors(ctx) {
     );
     pad.receiveShadow = true;
     g.add(pad);
+    g.add(createArenaRim({ shape: "box", halfW: 2.55, halfD: 4.3, color: cfg.color, skirtColor: 0x1e293b, y: 0.36 }));
 
     const c = document.createElement("canvas");
     c.width = 128; c.height = 128;
@@ -202,6 +204,9 @@ export function createBluffDoors(ctx) {
                   o.stun = 0.35;
                   o.hitImmune = 1.35;
                   flashCharacterHit(meshes[o.id], 0.25);
+                  particles.spawnSparks({ x: o.x, y: 1.0, z: o.z }, 12);
+                  spawnShockwave?.({ x: o.x, y: 0.1, z: o.z }, { color: 0xfef08a, maxR: 2.6, duration: 0.26 });
+                  spawnPopup?.({ x: o.x, y: 2.2, z: o.z }, "ŠŤOUCH!", "#fde047", 0.95);
                 }
               }
             }
@@ -212,10 +217,12 @@ export function createBluffDoors(ctx) {
             phaseTimer = 2.6;
             if (currentPrompt.kind === "trivia") {
               platforms.forEach((pl, idx) => { pl.drop = idx !== currentPrompt.correct; });
+              spawnShockwave?.({ x: platConfigs[currentPrompt.correct].x, y: 0.15, z: 0 }, { color: 0x4ade80, maxR: 4.5, duration: 0.4 });
               for (const ps of Object.values(pStates)) {
                 if (platformIndexAt(ps.x) === currentPrompt.correct) {
                   ps.score += 12;
-                  particles.spawnBurst({ x: ps.x, y: 1.5, z: ps.z }, 0x4ade80, 14, 6, 0.9);
+                  particles.spawnConfetti({ x: ps.x, y: 2.0, z: ps.z }, 12);
+                  spawnPopup?.({ x: ps.x, y: 2.4, z: ps.z }, "+12 ✅", "#86efac", 1.15);
                 }
               }
               sfx.playGoblet();
@@ -225,18 +232,30 @@ export function createBluffDoors(ctx) {
               // A: sdílí 10
               if (groups[0].length > 0) {
                 const share = Math.round(10 / groups[0].length);
-                groups[0].forEach((p) => { p.score += share; });
+                groups[0].forEach((p) => {
+                  p.score += share;
+                  spawnPopup?.({ x: p.x, y: 2.3, z: p.z }, `+${share} 💰`, "#fca5a5", 1.05);
+                });
               }
               // B: jistota 6
-              groups[1].forEach((p) => { p.score += 6; });
+              groups[1].forEach((p) => {
+                p.score += 6;
+                spawnPopup?.({ x: p.x, y: 2.3, z: p.z }, "+6 🛡️", "#93c5fd", 1.05);
+              });
               // C: riziko!
               if (groups[2].length === 1) {
-                groups[2][0].score += 20;
-                particles.spawnBurst({ x: groups[2][0].x, y: 1.5, z: groups[2][0].z }, [0xfacc15, 0xfef08a], 24, 8, 1.1);
+                const p = groups[2][0];
+                p.score += 20;
+                particles.spawnConfetti({ x: p.x, y: 2.2, z: p.z }, 24);
+                spawnShockwave?.({ x: p.x, y: 0.15, z: p.z }, { color: 0xfacc15, maxR: 4.6, duration: 0.42 });
+                spawnPopup?.({ x: p.x, y: 2.5, z: p.z }, "+20 👑 JACKPOT!", "#fde047", 1.25);
                 sfx.playGoblet();
               } else if (groups[2].length > 1) {
                 platforms[2].drop = true;
-                groups[2].forEach((p) => particles.spawnBurst({ x: p.x, y: 1, z: p.z }, 0xef4444, 18, 8, 1.0));
+                particles.spawnExplosion({ x: platConfigs[2].x, y: 0.8, z: 0 }, 1.2);
+                spawnShockwave?.({ x: platConfigs[2].x, y: 0.15, z: 0 }, { color: 0xef4444, maxR: 4.8, duration: 0.42 });
+                sm.triggerShake(0.45, 0.25);
+                groups[2].forEach((p) => spawnPopup?.({ x: p.x, y: 2.3, z: p.z }, "💥 CHAMTIVOST!", "#fca5a5", 1.15));
                 sfx.playExplosion();
               }
             }

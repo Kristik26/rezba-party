@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { FAKE_BAIT_PROMPTS } from "../config/constants.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -9,7 +10,7 @@ import { sfx } from "../audio/sfx.js";
  * 3 rychlá kola v pouštním kruhu. Nenech se nachytat falešnými povely!
  */
 export function createTugTiming(ctx) {
-  const { root, players, isHost, sm, particles, setReflexState } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setReflexState } = ctx;
   sm.setAtmosphere({ bg: 0x9a3412, fogDensity: 0.01, hemiSky: 0xffedd5, hemiGround: 0x7c2d12, sunColor: 0xfde047, sunIntensity: 1.75 });
   sm.setArenaCamera(8.5, 14.5, 0.8, true);
 
@@ -23,6 +24,7 @@ export function createTugTiming(ctx) {
   sand.rotation.x = -Math.PI / 2;
   sand.receiveShadow = true;
   root.add(sand);
+  root.add(createArenaRim({ shape: "circle", radius: 8.6, color: 0xf59e0b, skirtColor: 0x7c2d12, y: 0.04 }));
 
   // Vzdálené červené stolové hory (mesy)
   const mesaMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.95, flatShading: true });
@@ -57,6 +59,11 @@ export function createTugTiming(ctx) {
   );
   totemPost.position.set(0, 1.4, -1.5);
   root.add(totemPost);
+  const totemRingMat = new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
+  const totemRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.35, 24), totemRingMat);
+  totemRing.rotation.x = -Math.PI / 2;
+  totemRing.position.set(0, 0.05, -1.5);
+  root.add(totemRing);
 
   const ids = Object.keys(players);
   const pStates = {};
@@ -104,7 +111,9 @@ export function createTugTiming(ctx) {
       const pts = [15, 10, 6, 3, 2, 1, 1, 1][fireRank] ?? 1;
       fireRank += 1;
       ps.score += pts;
-      particles.spawnBurst({ x: ps.x, y: 1.5, z: ps.z }, [0x4ade80, 0xfacc15], 16, 7, 0.9);
+      particles.spawnSparkle({ x: ps.x, y: 1.5, z: ps.z }, 0x4ade80, 14);
+      spawnShockwave?.({ x: ps.x, y: 0.1, z: ps.z }, { color: 0x4ade80, maxR: 3.0, duration: 0.3 });
+      spawnPopup?.({ x: ps.x, y: 2.4, z: ps.z }, `+${pts} 🎯`, "#86efac", 1.15);
       sfx.playCoin();
     } else {
       ps.reacted = true;
@@ -112,7 +121,10 @@ export function createTugTiming(ctx) {
       ps.stun = 1.1;
       ps.score = Math.max(0, ps.score - 5);
       flashCharacterHit(meshes[ps.id], 0.4);
-      particles.spawnBurst({ x: ps.x, y: 1.4, z: ps.z }, [0xef4444, 0xf97316], 16, 7, 1.0);
+      particles.spawnExplosion({ x: ps.x, y: 1.2, z: ps.z }, 0.8);
+      spawnShockwave?.({ x: ps.x, y: 0.1, z: ps.z }, { color: 0xef4444, maxR: 3.0, duration: 0.3 });
+      spawnPopup?.({ x: ps.x, y: 2.4, z: ps.z }, "-5 💥 ULITÝ!", "#fca5a5", 1.15);
+      sm.triggerShake(0.3, 0.16);
       sfx.playBuzzer();
     }
   }
@@ -120,6 +132,7 @@ export function createTugTiming(ctx) {
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
+      const prevPhase = phase;
 
       if (isHost) {
         phaseTimer -= dt;
@@ -173,15 +186,22 @@ export function createTugTiming(ctx) {
       }
 
       // Totem color
+      if (phase === "fire" && prevPhase !== "fire") {
+        spawnShockwave?.({ x: 0, y: 0.15, z: -1.5 }, { color: 0x4ade80, maxR: 8.5, duration: 0.42 });
+        sm.triggerShake(0.22, 0.12);
+      }
       if (phase === "fire") {
         totemBulb.material.color.setHex(0x4ade80);
         totemBulb.material.emissive.setHex(0x22c55e);
+        totemRingMat.color.setHex(0x4ade80);
       } else if (phase === "bait") {
         totemBulb.material.color.setHex(0xf97316);
         totemBulb.material.emissive.setHex(0xea580c);
+        totemRingMat.color.setHex(0xf97316);
       } else {
         totemBulb.material.color.setHex(0x475569);
         totemBulb.material.emissive.setHex(0x000000);
+        totemRingMat.color.setHex(0x475569);
       }
 
       // Reflex UI tlačítko
