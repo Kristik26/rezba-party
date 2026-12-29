@@ -176,14 +176,7 @@ export class BoardHUD {
         </div>
       `;
     } else if (isMyTurn && state.phase === "branch_choice") {
-      const cur = getTile(me.tileId);
-      const labels = cur.branchLabels || ["Cesta A", "Cesta B"];
-      bottomHtml = `
-        <div class="turn-banner-chip">🧭 Křižovatka! Zbývá ${state.stepsLeft} kroků</div>
-        <div class="branch-overlay">
-          ${cur.next.map((nid, idx) => `<button class="btn btn-cyan" data-branch="${nid}" type="button">${labels[idx] || "Cesta"}</button>`).join("")}
-        </div>
-      `;
+      bottomHtml = `<div class="turn-banner-chip">🧭 Křižovatka! Zvol šipku na mapě • zbývá ${state.stepsLeft} kroků</div>`;
     } else if (isMyTurn && state.phase === "chest_prompt") {
       bottomHtml = `
         <div class="chest-dialog">
@@ -317,12 +310,6 @@ export class BoardHUD {
     this.el.querySelector("#btn-reaper-keys")?.addEventListener("click", () => {
       sfx.playCoin();
       this.onAction({ type: "reaper_decision", mode: "keys" });
-    });
-    this.el.querySelectorAll("[data-branch]").forEach((b) => {
-      b.addEventListener("click", () => {
-        sfx.playClick();
-        this.onAction({ type: "choose_branch", nextTileId: Number(b.dataset.branch) });
-      });
     });
     this.el.querySelector("#btn-chest-buy")?.addEventListener("click", () => {
       sfx.playGoblet();

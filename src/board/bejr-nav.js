@@ -13,7 +13,7 @@ export const BEJR_CONFIG = {
   maxSpawnRound: 6,
   minRoll: 2,
   maxRoll: 5,
-  stepUnit: 3.2,      // roll 2..5 -> 6.4..16.0 jednotek pohybu za kolo
+  stepUnit: 2.1,      // roll 2..5 -> 4.2..10.5 jednotek pohybu za kolo
   attackRange: 2.5,   // dosah zásahu palicí
   stopOffset: 1.65,   // zastaví těsně před cílem kvůli švihu
   damage: 10,         // HP při úderu

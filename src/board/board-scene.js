@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
+import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestDistTo, shortestPathTo } from "./board-map.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
 import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
@@ -693,6 +693,35 @@ function createChestMesh() {
   return g;
 }
 
+function createBranchArrow3D(colorHex = 0x38bdf8) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 0.6,
+    roughness: 0.25,
+    metalness: 0.2,
+  });
+  // Plochý dřík + špička mířící podél +Z
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.95), mat);
+  shaft.position.set(0, 0, 0.05);
+  shaft.castShadow = true;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.92, 4), mat);
+  head.rotation.x = Math.PI / 2;
+  head.rotation.z = Math.PI / 4;
+  head.scale.set(1.0, 0.36, 1.0);
+  head.position.set(0, 0, 0.92);
+  head.castShadow = true;
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.85, 18),
+    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+  );
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.set(0, -0.14, 0.38);
+  g.add(halo, shaft, head);
+  return g;
+}
+
 function createDieMesh() {
   const geo = new THREE.BoxGeometry(1.25, 1.25, 1.25);
   const mats = [];
@@ -798,6 +827,12 @@ export class BoardScene {
     this.bejrAttackAnim = null;
     this.bejrFootstepTimer = 0;
     this._lastBejrMoveId = null;
+
+    // Interaktivní směrové šipky na křižovatkách
+    this.branchArrows = [];
+    this._branchKey = "";
+    this.onChooseBranch = null;
+    this.myId = null;
 
     this._buildEnvironment();
     this._bindCameraControls();
@@ -1591,8 +1626,9 @@ export class BoardScene {
     });
   }
 
-  syncState(state) {
+  syncState(state, myId = null) {
     if (!state || !state.players) return;
+    if (myId) this.myId = myId;
     if (this._lastPhaseSeen === "pre_roll" && state.phase === "rolling" && this._camPointers.size === 0 && this.freeCamActive) {
       this.resetCameraToActive();
     }
@@ -1852,11 +1888,102 @@ export class BoardScene {
     }
 
     this._syncBejr(state.bejr);
+    this._syncBranchArrows(state, this.myId);
 
     if (state.lastFx && state.lastFx.id !== this._lastFxId) {
       this._lastFxId = state.lastFx.id;
       this.playFx(state.lastFx);
     }
+  }
+
+  _clearBranchArrows() {
+    for (const ba of this.branchArrows) {
+      if (ba.mesh3D) {
+        this.root.remove(ba.mesh3D);
+        disposeFxObject(ba.mesh3D);
+      }
+      ba.btnEl?.remove();
+    }
+    this.branchArrows = [];
+    this._branchKey = "";
+  }
+
+  _syncBranchArrows(state, myId) {
+    if (state.phase !== "branch_choice" || !state.activePlayerId) {
+      this._clearBranchArrows();
+      return;
+    }
+    const activeP = state.players[state.activePlayerId];
+    if (!activeP) {
+      this._clearBranchArrows();
+      return;
+    }
+    const curTile = getTile(activeP.tileId);
+    if (!curTile?.next || curTile.next.length < 2) {
+      this._clearBranchArrows();
+      return;
+    }
+    const isMyChoice = Boolean(myId && state.activePlayerId === myId && !activeP.isBot);
+    const key = `${curTile.id}:${isMyChoice ? 1 : 0}:${state.chestTileId ?? ""}`;
+    if (key === this._branchKey) return;
+
+    this._clearBranchArrows();
+    this._branchKey = key;
+
+    if (isMyChoice && this.freeCamActive && this._camPointers.size === 0) {
+      this.resetCameraToActive();
+    }
+
+    const dists = curTile.next.map((nid) => shortestDistTo(nid, state.chestTileId));
+    const minDist = Math.min(...dists);
+    const hasUniqueShortest = dists.filter((d) => d === minDist).length === 1;
+
+    curTile.next.forEach((nid, idx) => {
+      const nt = getTile(nid);
+      const dx = nt.x - curTile.x;
+      const dz = nt.z - curTile.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const isChestPath = hasUniqueShortest && dists[idx] === minDist;
+      const colorHex = isChestPath ? 0xfacc15 : 0x38bdf8;
+
+      const mesh3D = createBranchArrow3D(colorHex);
+      mesh3D.rotation.y = Math.atan2(ux, uz);
+      mesh3D.position.set(curTile.x + ux * 2.2, Math.max(curTile.y, nt.y) + 0.65, curTile.z + uz * 2.2);
+      this.root.add(mesh3D);
+
+      let btnEl = null;
+      let rotEl = null;
+      if (isMyChoice) {
+        btnEl = document.createElement("button");
+        btnEl.type = "button";
+        btnEl.className = `world-branch-arrow ${isChestPath ? "to-chest" : "alt"}`;
+        btnEl.title = curTile.branchLabels?.[idx] || `Směr ${idx + 1}`;
+        btnEl.setAttribute("aria-label", curTile.branchLabels?.[idx] || `Směr ${idx + 1}`);
+        btnEl.innerHTML = `
+          <span class="wba-rot">
+            <svg viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+              <path d="M10 24 H34 V12 L56 32 L34 52 V40 H10 Z" fill="currentColor" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          ${isChestPath ? `<span class="wba-chest">🏆</span>` : ""}
+        `;
+        rotEl = btnEl.querySelector(".wba-rot");
+        btnEl.addEventListener("pointerdown", (e) => {
+          e.stopPropagation();
+        });
+        btnEl.addEventListener("click", (e) => {
+          e.stopPropagation();
+          sfx.playClick();
+          this._clearBranchArrows();
+          this.onChooseBranch?.(nid);
+        });
+        this.overlayEl.appendChild(btnEl);
+      }
+
+      this.branchArrows.push({ nextTileId: nid, curTile, nt, ux, uz, mesh3D, btnEl, rotEl });
+    });
   }
 
   _syncBejr(b) {
@@ -2857,6 +2984,47 @@ export class BoardScene {
       if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
     }
 
+    // Aktualizace 3D i klikatelných směrových šipek na křižovatkách
+    if (this.branchArrows.length > 0) {
+      const bob = Math.sin(elapsed * 5.2) * 0.32;
+      for (const ba of this.branchArrows) {
+        const dist3D = 2.3 + bob;
+        ba.mesh3D.visible = !isLobby;
+        ba.mesh3D.position.set(
+          ba.curTile.x + ba.ux * dist3D,
+          Math.max(ba.curTile.y, ba.nt.y) + 0.68,
+          ba.curTile.z + ba.uz * dist3D
+        );
+        if (ba.btnEl) {
+          const p0 = this.sm.projectToScreen(ba.curTile.x, ba.curTile.y + 0.85, ba.curTile.z);
+          const p1 = this.sm.projectToScreen(
+            ba.curTile.x + ba.ux * 3.3,
+            Math.max(ba.curTile.y, ba.nt.y) + 0.85,
+            ba.curTile.z + ba.uz * 3.3
+          );
+          if (isLobby || !p1.visible) {
+            ba.btnEl.style.display = "none";
+          } else {
+            const vx = p1.x - p0.x;
+            const vy = p1.y - p0.y;
+            const sDist = Math.hypot(vx, vy) || 1;
+            const angleDeg = Math.atan2(vy, vx) * (180 / Math.PI);
+            const push = Math.max(68, Math.min(108, sDist + 14));
+            const rawX = p0.x + (vx / sDist) * push;
+            const rawY = p0.y + (vy / sDist) * push;
+            const bx = Math.max(50, Math.min(this.sm.width - 50, rawX));
+            const by = Math.max(82, Math.min(this.sm.height - 102, rawY));
+            ba.btnEl.style.display = "grid";
+            ba.btnEl.style.left = `${bx}px`;
+            ba.btnEl.style.top = `${by}px`;
+            if (ba.rotEl) {
+              ba.rotEl.style.transform = `rotate(${angleDeg.toFixed(1)}deg)`;
+            }
+          }
+        }
+      }
+    }
+
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
       pop.age += dt;
@@ -2958,5 +3126,6 @@ export class BoardScene {
     if (this.chestBadge) this.chestBadge.style.display = "none";
     if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
     if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
+    this._clearBranchArrows();
   }
 }

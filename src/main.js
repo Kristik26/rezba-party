@@ -82,6 +82,9 @@ class RezbaPartyApp {
       this.boardHUD.setCameraMode({ freeCam, overview });
       if (this.state?.screen === "board") this.boardHUD.render(this.state, this.myId);
     };
+    this.boardScene.onChooseBranch = (nextTileId) => {
+      this.transport?.pushAction({ type: "choose_branch", nextTileId });
+    };
 
     this.resultsUI = new ResultsUI({
       container: document.getElementById("results-layer"),
@@ -303,7 +306,7 @@ class RezbaPartyApp {
       });
       this.boardScene.setBoardInteractive(true);
       this.boardScene.setOverlayVisible(true);
-      this.boardScene.syncState(state);
+      this.boardScene.syncState(state, this.myId);
       this.boardHUD.show();
       this.boardHUD.render(state, this.myId);
       bgm.setTheme("board");
