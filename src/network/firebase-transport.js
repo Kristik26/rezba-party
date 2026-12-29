@@ -42,6 +42,16 @@ export class FirebaseTransport {
     this._roomCache = null;
     this._lastSnapAt = 0;
     this._lastInputAt = 0;
+    this._remoteInputs = {};
+    this._localInput = null;
+  }
+
+  _emitMergedInputs() {
+    const merged = { ...(this._remoteInputs || {}) };
+    if (this._localInput && this.myId) {
+      merged[this.myId] = this._localInput;
+    }
+    this.listeners?.onInputs?.(merged);
   }
 
   subscribe(callbacks) {
@@ -122,7 +132,8 @@ export class FirebaseTransport {
 
     const inputsUnsub = onValue(ref(db, this._roomPath("inputs")), (snap) => {
       if (!this.isHost) return;
-      this.listeners?.onInputs?.(snap.val() || {});
+      this._remoteInputs = snap.val() || {};
+      this._emitMergedInputs();
     });
 
     const mgSnapUnsub = onValue(ref(db, this._roomPath("mgSnap")), (snap) => {
@@ -316,9 +327,8 @@ export class FirebaseTransport {
       ts: Date.now(),
     });
     if (this.isHost) {
-      const merged = { ...(this._lastLocalInputs || {}), [this.myId]: clean };
-      this._lastLocalInputs = merged;
-      this.listeners?.onInputs?.(merged);
+      this._localInput = clean;
+      this._emitMergedInputs();
     } else if (this.fb) {
       this.fb.set(this.fb.ref(this.fb.db, this._roomPath(`inputs/${this.myId}`)), clean).catch(() => {});
     }
@@ -333,7 +343,8 @@ export class FirebaseTransport {
   }
 
   async clearMinigameRealtime() {
-    this._lastLocalInputs = {};
+    this._remoteInputs = {};
+    this._localInput = null;
     if (!this.isHost || !this.roomCode || !this.fb) return;
     await Promise.all([
       this.fb.remove(this.fb.ref(this.fb.db, this._roomPath("inputs"))).catch(() => {}),
@@ -355,6 +366,8 @@ export class FirebaseTransport {
     this.roomCode = null;
     this.isHost = false;
     this._roomCache = null;
+    this._remoteInputs = {};
+    this._localInput = null;
   }
 
   destroy() {

@@ -8,6 +8,7 @@ import {
 } from "../config/firebase-config.js";
 import { sfx } from "../audio/sfx.js";
 import { bgm } from "../audio/bgm.js";
+import { canFullscreen, isFullscreen, toggleFullscreen } from "./fullscreen.js";
 
 const PROFILE_KEY = "rezba_profile";
 
@@ -89,6 +90,7 @@ export class LobbyUI {
             <div style="display:flex;gap:6px;">
               <button id="btn-music-lobby" class="btn btn-ghost btn-sm" type="button">${bgm.isMuted() ? "🔇 Hudba" : "🎵 Hudba"}</button>
               <button id="btn-mute-lobby" class="btn btn-ghost btn-sm" type="button">${sfx.isMuted() ? "🔇 Zvuk" : "🔊 Zvuk"}</button>
+              ${canFullscreen() ? `<button id="btn-fs-lobby" class="btn btn-ghost btn-sm" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
             </div>
           </div>
           <label class="field-label" for="nick-input">Přezdívka</label>
@@ -140,6 +142,12 @@ export class LobbyUI {
     this.el.querySelector("#btn-mute-lobby").addEventListener("click", (e) => {
       const m = sfx.toggleMute();
       e.currentTarget.textContent = m ? "🔇 Zvuk" : "🔊 Zvuk";
+    });
+
+    this.el.querySelector("#btn-fs-lobby")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const on = await toggleFullscreen();
+      btn.textContent = on ? "🗗" : "⛶";
     });
 
     this.el.querySelector("#btn-create-room").addEventListener("click", async () => {

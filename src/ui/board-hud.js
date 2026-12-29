@@ -3,6 +3,7 @@ import { renderAvatarPortrait } from "./avatar-portraits.js";
 import { getTile, undirectedTileDist } from "../board/board-map.js";
 import { sfx } from "../audio/sfx.js";
 import { bgm } from "../audio/bgm.js";
+import { canFullscreen, isFullscreen, toggleFullscreen } from "./fullscreen.js";
 
 function hpToneClass(hp) {
   if (hp >= 20) return "hp-good";
@@ -216,6 +217,7 @@ export class BoardHUD {
             <button id="btn-board-map" class="hud-icon-btn" type="button" title="Přehled mapy">${this.overview ? "🔎" : "🗺️"}</button>
             <button id="btn-board-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
             <button id="btn-board-mute" class="hud-icon-btn" type="button" title="Zvuk">${sfx.isMuted() ? "🔇" : "🔊"}</button>
+            ${canFullscreen() ? `<button id="btn-board-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
             <button id="btn-board-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
           </div>
         </div>
@@ -230,6 +232,11 @@ export class BoardHUD {
     });
     this.el.querySelector("#btn-board-mute")?.addEventListener("click", () => {
       sfx.toggleMute();
+      this._lastStateKey = "";
+      this.render(state, myId);
+    });
+    this.el.querySelector("#btn-board-fs")?.addEventListener("click", async () => {
+      await toggleFullscreen();
       this._lastStateKey = "";
       this.render(state, myId);
     });

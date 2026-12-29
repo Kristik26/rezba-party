@@ -2,6 +2,7 @@ import { MINIGAMES } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 import { bgm, getMinigameMusicTheme } from "../audio/bgm.js";
 import { renderAvatarPortrait } from "../ui/avatar-portraits.js";
+import { canFullscreen, isFullscreen, toggleFullscreen } from "../ui/fullscreen.js";
 import { createArenaEnvironment } from "../engine/arena-decor.js";
 import { createBombArena } from "./mg-bomb-arena.js";
 import { createFallingTiles } from "./mg-falling-tiles.js";
@@ -411,6 +412,7 @@ export class MinigameManager {
           <div style="display:flex;align-items:center;gap:6px;pointer-events:auto;">
             <div class="mg-timer ${urgent ? "urgent" : ""}">${timerLabel}</div>
             <button id="btn-mg-music" class="hud-icon-btn" type="button" title="Hudba">${bgm.isMuted() ? "🔇" : "🎵"}</button>
+            ${canFullscreen() ? `<button id="btn-mg-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
             <button id="btn-mg-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
           </div>
         </div>
@@ -421,6 +423,11 @@ export class MinigameManager {
     `;
     this.hudEl.querySelector("#btn-mg-music")?.addEventListener("click", () => {
       bgm.toggleMute();
+      this._lastHudKey = "";
+      this._renderHud(null, null, scores);
+    });
+    this.hudEl.querySelector("#btn-mg-fs")?.addEventListener("click", async () => {
+      await toggleFullscreen();
       this._lastHudKey = "";
       this._renderHud(null, null, scores);
     });
