@@ -379,7 +379,7 @@ export class BoardController {
       const isFatal = victim.hp <= 0;
       const rawDrop = isFatal
         ? Math.max(8, Math.round(victim.keys * 0.5))
-        : Math.max(1, Math.min(4, Math.round(real * 0.25)));
+        : Math.max(3, Math.min(8, Math.round(real * 0.7)));
       dropped = Math.min(victim.keys, rawDrop);
       victim.keys -= dropped;
       this._dropKeysOnTile(deathTileId, dropped, victim);
