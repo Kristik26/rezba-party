@@ -208,7 +208,7 @@ export class BoardController {
         if (this.state.bejr?.active && !this.state.bejr.spawnAnnounced) {
           this.state.bejr.spawnAnnounced = true;
           this.state.phase = "bejr_spawn";
-          const clipIdx = bejrVoice.pickClipIndex("spawn");
+          const clipIdx = 0; // Vždy úvodní hláška 0–7s (spawn_01.mp3)
           this._fx({
             type: "bejr_spawn",
             x: this.state.bejr.x,

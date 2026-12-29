@@ -44,13 +44,16 @@ export const BEJR_VOICE_PRIORITY = {
   knockout: 4,
 };
 
+export const BEJR_VOICE_VOLUME = 0.32;
+
 export class BejrVoiceManager {
-  constructor({ isMutedFn = null, createAudioFn = null } = {}) {
+  constructor({ isMutedFn = null, createAudioFn = null, volume = BEJR_VOICE_VOLUME } = {}) {
     this._useDefaultSfx = isMutedFn === null;
     this._isMutedFn = isMutedFn || (() => sfx.isMuted());
     this._createAudioFn =
       createAudioFn ||
       ((url) => (typeof Audio !== "undefined" ? new Audio(url) : null));
+    this.volume = Math.max(0, Math.min(1, Number(volume) || BEJR_VOICE_VOLUME));
     this._lastIndexByCategory = {};
     this._audioCache = new Map();
     this._currentAudio = null;
@@ -97,6 +100,13 @@ export class BejrVoiceManager {
       this._audioCache.set(url, audio);
     }
     return audio;
+  }
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v)));
+    if (this._currentAudio) {
+      try { this._currentAudio.volume = this.volume; } catch { /* ignore */ }
+    }
   }
 
   play(category, forcedIdx = null) {
@@ -146,7 +156,7 @@ export class BejrVoiceManager {
     this._currentPriority = priority;
 
     try {
-      audio.volume = 0.92;
+      audio.volume = this.volume;
       audio.currentTime = 0;
     } catch {
       /* ignore seek errors before metadata */
