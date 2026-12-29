@@ -36,7 +36,7 @@ export class SceneManager {
     this.scene.background = new THREE.Color(0x0c4a6e);
     this.scene.fog = new THREE.FogExp2(0x0c4a6e, 0.011);
 
-    this.camera = new THREE.PerspectiveCamera(48, 1, 0.2, 220);
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.2, 340);
     this.camera.position.set(0, 18, 22);
     this.camera.lookAt(0, 0, 0);
 
@@ -50,7 +50,7 @@ export class SceneManager {
     const shadowRes = window.innerWidth > 900 ? 2048 : 1024;
     this.dirLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.dirLight.shadow.camera.near = 2;
-    this.dirLight.shadow.camera.far = 135;
+    this.dirLight.shadow.camera.far = 240;
     const d = 34;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;

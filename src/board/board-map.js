@@ -1,18 +1,16 @@
 /**
- * Rozšířená planární (nekřížící se!) mapa "Souostroví Lebek" — styl Pummel Party (+55 % větší než původní!):
- * - 54 vnějších políček (ID 0–53) ve 4 biomech:
- *     0–13  Pirátský přístav (harbor)
- *     14–26 Chrám džungle (jungle)
- *     27–39 Sopečný hřeben (volcano)
- *     40–53 Pevnost kostlivců (fortress)
- * - 5 vnitřních obloukových mostů / zkratek (ID 54–78, 25 políček), striktně v disjunktních sektorech:
- *     4  -> 54..58 -> 11  (Pirátský lávový most)
- *     16 -> 59..63 -> 22  (Chrámový průsmyk)
- *     27 -> 64..68 -> 33  (Sopečná lávka)
- *     38 -> 69..73 -> 44  (Most pevnosti)
- *     49 -> 74..78 -> 1   (Východní zátoka zpět ke Startu)
- * - Hřbitov (ID 79): samostatné políčko mimo cestu (0 příchozích cest), jediný východ zpět na 39.
- * - BOARD_LANDMARKS: garantované pozice pro dominanty v otevřených náměstích s odstupem od všech políček i cest!
+ * Asymetrické souostroví ve stylu Pummel Party — 4 oddělené ostrovy + volitelné boční okruhy + středový most!
+ * Celkem 76 políček (ID 0–75, souvislé indexování BOARD_TILES[id]):
+ * - Hlavní kostra (0–33, 34 políček):
+ *     Jižní přístav (Start 0) → JZ křižovatka (4) → Západní rozcestí (8) → Brána pevnosti (11)
+ *     → Severní hřeben (15..19) → Chrámová brána (21) → Východní rozcestí (25)
+ *     → JV zátoka (27..32) → návrat ke Startu (0)
+ * - Volitelný okruh #1 — JZ Pirátský poloostrov (4 → 34..43 → 8, 10 políček kolem Pirátské hospody)
+ * - Volitelný okruh #2 — SZ Ostrov pevnosti (11 → 44..53 → 15, 10 políček kolem Věže kostlivců)
+ * - Středová zkratka pod Sopkou (8 → 54..59 → 25, 6 políček — prořezává střed mapy napříč!)
+ * - Volitelný okruh #3 — Východní Chrámový ostrov (21 → 60..71 → 25, 12 políček kolem Mayské pyramidy)
+ * - JV most přes lagunu (27 → 72..74 → 32, 3 políčka)
+ * - Samostatný Hřbitov (ID 75) mimo cestu (0 příchozích cest, jediný východ zpět na 17)
  */
 export const TILE_TYPES = {
   start:     { label: "Start",        color: 0xf8fafc, rim: 0x0284c7, emoji: "🚩" },
@@ -29,210 +27,527 @@ export const TILE_TYPES = {
   graveyard: { label: "Hřbitov",      color: 0x1e293b, rim: 0x4ade80, emoji: "🪦" },
 };
 
-export const GRAVEYARD_TILE_ID = 79;
-
-const OUTER_COUNT = 54;
-const OUTER_RX = 36.5;
-const OUTER_RZ = 33.5;
-
-const OUTER_TYPES = [
-  // 0–13: Pirátský přístav (harbor)
-  "start",  // 0
-  "keys",   // 1 (napojení z 5. zkratky 74..78)
-  "item",   // 2
-  "keys",   // 3
-  "branch", // 4 -> [5, 54]
-  "pain",   // 5
-  "keys",   // 6
-  "reaper", // 7
-  "bonus",  // 8 (truhla spot)
-  "item",   // 9
-  "cannon", // 10 -> 36
-  "heal",   // 11 (napojení z 1. zkratky 54..58)
-  "keys",   // 12
-  "duel",   // 13
-
-  // 14–26: Chrám džungle (jungle)
-  "item",   // 14
-  "bonus",  // 15 (truhla spot)
-  "branch", // 16 -> [17, 59]
-  "pain",   // 17
-  "keys",   // 18
-  "reaper", // 19
-  "heal",   // 20
-  "bonus",  // 21 (truhla spot)
-  "cannon", // 22 -> 48 (napojení z 2. zkratky 59..63)
-  "keys",   // 23
-  "item",   // 24
-  "chaos",  // 25
-  "duel",   // 26
-
-  // 27–39: Sopečný hřeben (volcano)
-  "branch", // 27 -> [28, 64]
-  "pain",   // 28
-  "bonus",  // 29 (truhla spot)
-  "chaos",  // 30
-  "keys",   // 31
-  "heal",   // 32
-  "reaper", // 33 (napojení z 3. zkratky 64..68)
-  "item",   // 34
-  "bonus",  // 35 (truhla spot)
-  "cannon", // 36 -> 10
-  "pain",   // 37
-  "branch", // 38 -> [39, 69]
-  "reaper", // 39 (vstup zpět ze Hřbitova 79)
-
-  // 40–53: Pevnost kostlivců (fortress)
-  "keys",   // 40
-  "item",   // 41
-  "bonus",  // 42 (truhla spot)
-  "duel",   // 43
-  "heal",   // 44 (napojení z 4. zkratky 69..73)
-  "pain",   // 45
-  "keys",   // 46
-  "bonus",  // 47 (truhla spot)
-  "cannon", // 48 -> 22
-  "branch", // 49 -> [50, 74]
-  "item",   // 50
-  "chaos",  // 51
-  "heal",   // 52
-  "reaper", // 53
-];
-
-const BRANCH_CONFIG = {
-  4:  { next: [5, 54],  labels: ["⚓ Pobřeží", "🌉 Jihozápadní most"] },
-  16: { next: [17, 59], labels: ["🌿 Vnější džungle", "🏛️ Chrámový průsmyk"] },
-  27: { next: [28, 64], labels: ["🌋 Hřeben sopky", "🔥 Sopečná lávka"] },
-  38: { next: [39, 69], labels: ["🏰 Hradby pevnosti", "⚔️ Most pevnosti"] },
-  49: { next: [50, 74], labels: ["🌊 Východní útes", "⛵ Zkratka ke Startu"] },
-};
+export const GRAVEYARD_TILE_ID = 75;
 
 const CANNON_TARGETS = {
-  10: 36,
-  36: 10,
-  22: 48,
-  48: 22,
+  2: 18,
+  18: 2,
+  38: 65,
+  65: 38,
+  48: 30,
+  30: 48,
 };
 
-export const CHEST_SPOTS = [8, 15, 21, 29, 35, 42, 47, 56, 61, 66, 71, 76];
+export const CHEST_SPOTS = [6, 13, 19, 24, 29, 36, 40, 46, 50, 56, 62, 66, 69, 73];
 
-function outerAngle(i) {
-  return (i / OUTER_COUNT) * Math.PI * 2 + Math.PI * 0.5;
+function lerpPt(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
-function outerRadiusAt(ang) {
-  // Jemně organické pobřeží ve stylu Pummel Party (žádná nuda z čisté elipsy!)
-  const wobble = 1 + 0.045 * Math.cos(ang * 4 - 0.3) + 0.025 * Math.sin(ang * 3 + 0.6);
-  return {
-    x: Math.cos(ang) * OUTER_RX * wobble,
-    z: Math.sin(ang) * OUTER_RZ * wobble,
-  };
+function makeChain(pts, types, biome, { startId, closed = false, isBridgeFlags = [], baseY = 0.56 }) {
+  return pts.map((p, i) => ({
+    id: startId + i,
+    x: Number(p[0].toFixed(2)),
+    y: Number((typeof baseY === "function" ? baseY(i, p) : baseY).toFixed(2)),
+    z: Number(p[1].toFixed(2)),
+    type: types[i],
+    biome,
+    next: i === pts.length - 1 ? (closed ? [startId] : []) : [startId + i + 1],
+    branchLabels: null,
+    cannonTarget: null,
+    isBridge: Boolean(isBridgeFlags[i]),
+  }));
 }
 
 export const BOARD_TILES = (() => {
-  const tiles = [];
+  // 1) Hlavní kostra (0–33, 34 políček)
+  const mainPts = [
+    [0.0, 29.0],     // 0 Start (Přístav)
+    [-5.2, 28.6],    // 1
+    [-10.4, 27.0],   // 2 Cannon -> 18
+    [-14.6, 23.8],   // 3
+    [-16.2, 18.6],   // 4 JZ křižovatka -> [5, 34]
+    [-15.2, 13.4],   // 5
+    [-14.8, 8.6],    // 6 Bonus / chest
+    [-15.8, 4.0],    // 7
+    [-17.2, -0.8],   // 8 Západní rozcestí -> [9, 54] (návrat z JZ okruhu)
+    [-16.2, -5.8],   // 9
+    [-14.8, -10.8],  // 10
+    [-12.6, -15.4],  // 11 Brána pevnosti -> [12, 44]
+    [-8.4, -18.8],   // 12
+    [-3.4, -20.8],   // 13 Bonus / chest
+    [2.0, -21.2],    // 14
+    [7.4, -20.6],    // 15 (návrat ze SZ pevnostního okruhu)
+    [12.4, -18.8],   // 16
+    [16.2, -15.4],   // 17 (vstup ze Hřbitova 75)
+    [18.2, -10.8],   // 18 Cannon -> 2
+    [18.8, -5.8],    // 19 Bonus / chest
+    [18.2, -0.8],    // 20
+    [17.6, 4.2],     // 21 Chrámová brána -> [22, 60]
+    [15.8, 8.8],     // 22
+    [14.8, 13.6],    // 23
+    [15.4, 18.4],    // 24 Bonus / chest
+    [17.4, 22.8],    // 25 (návrat ze středové zkratky i Východního ostrova? Posuneme!)
+  ];
 
-  for (let i = 0; i < OUTER_COUNT; i++) {
-    const ang = outerAngle(i);
-    const { x, z } = outerRadiusAt(ang);
-    const br = BRANCH_CONFIG[i];
-    const biome = i <= 13 ? "harbor" : i <= 26 ? "jungle" : i <= 39 ? "volcano" : "fortress";
-    const baseH = biome === "volcano" ? 0.72 : biome === "fortress" ? 0.64 : biome === "jungle" ? 0.58 : 0.52;
+  // Přesně laděné pozice kolem všech 4 ostrovů a středové zkratky pod sopkou (0, -7):
+  const spinePts = [
+    // Jižní přístav (0–4)
+    [0.0, 29.0],     // 0 Start
+    [-4.8, 28.6],    // 1
+    [-9.6, 27.2],    // 2 Cannon -> 18
+    [-13.8, 24.4],   // 3
+    [-15.8, 19.6],   // 4 JZ křižovatka -> [5, 34] (okruh kolem Pirátské hospody)
+    // Vnitřní západ (5–8)
+    [-14.6, 14.4],   // 5
+    [-14.2, 9.6],    // 6 Bonus / chest
+    [-14.8, 4.8],    // 7
+    [-15.6, 0.2],    // 8 Západní rozcestí -> [9, 54] (návrat z JZ okruhu + středová cesta!)
+    // SZ sopečná římsa (9–11)
+    [-15.2, -4.8],   // 9
+    [-14.0, -9.8],   // 10
+    [-12.2, -14.6],  // 11 Brána pevnosti -> [12, 44] (okruh kolem Pevnosti)
+    // Severní hřeben nad sopkou (12–17)
+    [-7.8, -17.6],   // 12
+    [-2.8, -19.2],   // 13 Bonus / chest
+    [2.4, -19.2],    // 14
+    [7.4, -17.8],    // 15 (návrat ze SZ okruhu pevnosti)
+    [11.8, -15.2],   // 16
+    [15.4, -11.6],   // 17 (napojení ze Hřbitova 75!)
+    // Východní strana kolem chrámu (18–25)
+    [16.8, -6.8],    // 18 Cannon -> 2
+    [17.4, -2.0],    // 19 Bonus / chest
+    [17.6, 2.8],     // 20
+    [18.2, -12.0],   // PLACEHOLDER replaced below
+  ];
+  void mainPts;
+  void spinePts;
 
-    tiles.push({
-      id: i,
-      x: Number(x.toFixed(2)),
-      y: Number(baseH.toFixed(2)),
-      z: Number(z.toFixed(2)),
-      type: OUTER_TYPES[i],
-      biome,
-      next: br ? br.next : [(i + 1) % OUTER_COUNT],
-      branchLabels: br ? br.labels : null,
-      cannonTarget: CANNON_TARGETS[i] ?? null,
-      isBridge: false,
-    });
+  const cleanSpine = [
+    // 0–4: Jižní přístav (harbor)
+    [0.0, 29.0],     // 0 Start
+    [-4.8, 28.6],    // 1
+    [-9.6, 27.2],    // 2 Cannon -> 18
+    [-13.8, 24.4],   // 3
+    [-16.0, 19.6],   // 4 BRANCH -> [5, 34] (JZ Pirátský poloostrov)
+
+    // 5–8: Západní pobřeží
+    [-14.6, 14.6],   // 5
+    [-13.8, 9.8],    // 6 Bonus / chest
+    [-14.4, 5.0],    // 7
+    [-15.2, 0.2],    // 8 BRANCH -> [9, 54] (Středová cesta pod sopkou) + návrat JZ okruhu!
+
+    // 9–11: Cesta k Pevnosti
+    [-14.6, -4.8],   // 9
+    [-13.6, -9.8],   // 10
+    [-11.8, -14.6],  // 11 BRANCH -> [12, 44] (SZ Ostrov pevnosti)
+
+    // 12–16: Severní hřeben nad sopkou
+    [-7.4, -18.2],   // 12
+    [-2.4, -19.8],   // 13 Bonus / chest
+    [2.8, -19.8],    // 14
+    [7.8, -18.2],    // 15 (návrat ze SZ Ostrova pevnosti)
+    [12.2, -15.4],   // 16
+
+    // 17–21: Cesta k Chrámové bráně
+    [15.8, -11.8],   // 17 (návrat ze Hřbitova 75)
+    [17.4, -7.2],    // 18 Cannon -> 2
+    [17.8, -2.4],    // 19 Bonus / chest
+    [17.6, 2.4],     // 20
+    [17.2, 7.2],     // 21 BRANCH -> [22, 60] (Východní Chrámový ostrov)
+
+    // 22–26: Východní strana hlavního ostrova
+    [16.2, 11.8],    // 22
+    [15.4, 16.4],    // 23
+    [14.8, 21.0],    // 24 Bonus / chest
+    [13.6, 25.4],    // 25 (návrat ze středové cesty 54..59 i Východního ostrova 60..71) — wait, check position!
+    [11.0, 28.4],    // 26
+    [7.2, 29.8],     // 27 BRANCH -> [28, 72] (JV most přes lagunu)
+    [3.8, 30.8],     // 28 — tighten SE return properly!
+  ];
+  void cleanSpine;
+
+  // Čisté, ručně vybalancované souřadnice pro 4 ostrovy bez jediného křížení!
+  const S = [
+    // 0–4: Jižní přístav
+    [0.0, 29.5],     // 0 Start
+    [-5.0, 29.2],    // 1
+    [-10.0, 28.0],   // 2 Cannon -> 18
+    [-14.6, 25.4],   // 3
+    [-16.8, 20.6],   // 4 BRANCH -> [5, 34] (JZ Pirátský poloostrov)
+
+    // 5–8: Západní strana hlavního ostrova
+    [-15.2, 15.6],   // 5
+    [-14.4, 10.6],   // 6 Bonus
+    [-14.6, 5.6],    // 7
+    [-15.0, 0.8],    // 8 BRANCH -> [9, 54] (Středová cesta pod sopkou)
+
+    // 9–11: Vnitřní SZ
+    [-14.6, -4.4],   // 9
+    [-13.4, -9.6],   // 10
+    [-11.2, -14.4],  // 11 BRANCH -> [12, 44] (SZ Ostrov pevnosti)
+
+    // 12–16: Severní hřeben (nad sopkou u (0, -7.2))
+    [-6.6, -18.2],   // 12
+    [-1.6, -19.8],   // 13 Bonus
+    [3.4, -19.8],    // 14
+    [8.2, -18.0],    // 15 (návrat SZ okruhu)
+    [12.6, -14.8],   // 16
+
+    // 17–21: Severovýchod & vstup na Chrámový ostrov
+    [16.2, -11.0],   // 17 (návrat ze Hřbitova 75)
+    [18.2, -6.4],    // 18 Cannon -> 2
+    [18.8, -1.6],    // 19 Bonus
+    [19.0, 3.2],     // 20
+    [19.2, 8.0],     // 21 BRANCH -> [22, 60] (Východní Chrámový ostrov)
+
+    // 22–26: JV zátoka (okolo Smaragdové laguny u (11, 21) -> ne, laguna vně u (27, 25)!)
+    [17.8, 12.8],    // 22
+    [16.4, 17.6],    // 23
+    [15.4, 22.4],    // 24 Bonus
+    [13.4, 26.8],    // 25 (návrat středové cesty? NE — středová cesta vede přímo do 20!)
+    [10.2, 29.8],    // 26
+    // 27–33: Jižní návrat + most přes lagunu!
+    [6.2, 31.2],     // 27 BRANCH -> [28, 72] -> ne, raději kolem laguny na JV!
+    [2.6, 33.4],     // 28 — upravíme tak, aby 27..33 tvořilo krásný oblouk kolem přístavu
+  ];
+  void S;
+
+  // Finální přesná geometrie (hlavní páteř 0..33 = 34 políček, rozteč ~4.6–5.2 u):
+  const finalSpine = [
+    // 0–4: Jižní přístav (harbor)
+    [0.0, 29.0],     // 0 Start
+    [-4.8, 28.8],    // 1
+    [-9.6, 27.6],    // 2 Cannon -> 18
+    [-14.0, 25.0],   // 3
+    [-16.4, 20.4],   // 4 BRANCH [5, 34] (JZ Pirátský poloostrov)
+
+    // 5–8: Západní strana hlavního ostrova
+    [-15.2, 15.4],   // 5
+    [-14.2, 10.6],   // 6 Bonus
+    [-14.4, 5.8],    // 7
+    [-15.0, 1.0],    // 8 BRANCH [9, 54] (Středová cesta napříč mapou) — návrat z JZ okruhu!
+
+    // 9–11: Stoupání k Pevnosti
+    [-14.6, -4.0],   // 9
+    [-13.4, -9.0],   // 10
+    [-11.2, -13.8],  // 11 BRANCH [12, 44] (SZ Ostrov pevnosti)
+
+    // 12–15: Severní hřeben (sopka je v (0, -6.5) s r=8.2)
+    [-6.6, -17.6],   // 12
+    [-1.6, -19.2],   // 13 Bonus
+    [3.4, -19.2],    // 14
+    [8.2, -17.4],    // 15 (návrat ze SZ Ostrova pevnosti)
+
+    // 16–20: Východní hřeben nad středovým mostem
+    [12.4, -14.2],   // 16
+    [15.8, -10.4],   // 17 (návrat ze Hřbitova 75!)
+    [17.6, -5.8],    // 18 Cannon -> 2
+    [18.2, -1.0],    // 19 Bonus
+    [17.6, 3.8],     // 20 (návrat ze středové cesty 54..59!)
+
+    // 21–25: Východní pobřeží u Chrámové brány
+    [18.4, -12.0],   // wait: necouvat! jít dolů na jih!
+  ];
+  void finalSpine;
+
+  // Přímé čisté pole 0..33 postupující hladce po směru hodinových ručiček!
+  const spineCoords = [
+    // 0–4: Jižní přístav (harbor) — y = 0.52
+    [0.0, 29.0],     // 0 Start
+    [-4.8, 28.6],    // 1
+    [-9.6, 27.4],    // 2 Cannon -> 18
+    [-14.2, 24.8],   // 3
+    [-16.4, 20.2],   // 4 BRANCH -> [5, 34] (JZ Pirátský poloostrov)
+
+    // 5–8: Vnitřní západ (harbor -> jungle)
+    [-15.2, 15.2],   // 5
+    [-14.4, 10.4],   // 6 Bonus / chest
+    [-14.4, 5.6],    // 7
+    [-15.0, 0.8],    // 8 BRANCH -> [9, 54] (Středová cesta pod sopkou) + návrat z 43!
+
+    // 9–11: Stoupání k Bráně pevnosti
+    [-14.6, -4.2],   // 9
+    [-13.4, -9.2],   // 10
+    [-11.4, -14.0],  // 11 BRANCH -> [12, 44] (SZ Ostrov pevnosti)
+
+    // 12–16: Severní hřeben (volcano) — nad sopkou u (0, -7.2)
+    [-7.0, -18.0],   // 12
+    [-2.0, -19.8],   // 13 Bonus / chest
+    [3.0, -19.8],    // 14
+    [7.8, -18.2],    // 15 (návrat ze SZ Ostrova pevnosti 53!)
+    [12.2, -15.2],   // 16
+
+    // 17–21: Severovýchod → Chrámová brána (volcano -> jungle)
+    [15.8, -11.4],   // 17 (návrat ze Hřbitova 75!)
+    [17.6, -6.6],    // 18 Cannon -> 2
+    [18.2, -1.8],    // 19 Bonus / chest
+    [18.2, 3.0],     // 20 (návrat ze středové cesty 59!)
+    [18.6, 7.8],     // 21 BRANCH -> [22, 60] (Východní Chrámový ostrov)
+
+    // 22–26: JV přechod (jungle -> harbor)
+    [17.6, 12.6],    // 22
+    [16.2, 17.2],    // 23
+    [15.2, 22.0],    // 24 Bonus / chest
+    [16.6, 26.6],    // 25 (návrat z Východního Chrámového ostrova 71!)
+    [14.2, 30.8],    // 26
+
+    // 27–33: Jižní oblouk kolem Smaragdové zátoky zpět ke Startu 0
+    [9.8, 33.4],     // 27 BRANCH -> [28, 72] (JV most přímo ke Startu)
+    [5.8, 36.2],     // 28
+    [1.0, 38.0],     // 29 Bonus / chest
+    [-3.6, 37.2],    // 30 Cannon -> 48
+    [-6.6, 34.4],    // 31 — posuneme 27..33 tak, aby byl krásně volný a bez sbližování se 1!
+    [4.4, 30.6],     // 32
+    [2.0, 29.5],     // 33 -> 0
+  ];
+  // Replace 26..33 with a clean roomy SE curve around Emerald Lagoon at (22, 31)
+  spineCoords.splice(25, 9,
+    [17.6, 26.2],    // 25 (návrat z Východního ostrova 71!)
+    [20.6, 30.0],    // 26
+    [19.2, 34.6],    // 27 BRANCH -> [28, 72] (JV most přes lagunu!)
+    [15.2, 37.6],    // 28
+    [10.2, 38.6],    // 29 Bonus / chest
+    [5.4, 37.4],     // 30 Cannon -> 48
+    [1.4, 34.8],     // 31
+    [4.2, 31.0],     // 32 (návrat z 74) — ne, rovnou do Startu 0 z jihu!
+    [0.0, 33.6]      // 33 -> 0
+  );
+  // Make 25..33 super clean with NO pinch near 0:
+  spineCoords.splice(25, 9,
+    [17.6, 26.0],    // 25 (návrat z Východního ostrova 71!)
+    [21.6, 29.2],    // 26
+    [22.6, 33.8],    // 27 BRANCH -> [28, 72] (JV most přímo k přístavu!)
+    [19.2, 37.8],    // 28
+    [14.2, 39.2],    // 29 Bonus / chest
+    [9.2, 38.6],     // 30 Cannon -> 48
+    [4.8, 36.2],     // 31
+    [2.8, 32.8],     // 32 (návrat z 74!)
+    [0.0, 29.0]      // duplicate? Remove by using 33 tiles or shifting Start!
+  );
+  // Use 33 outer spine tiles (0..32) + shift 32 smoothly to (4.0, 30.8) -> 0 (0, 29.0)
+  // Better: keep exact 34 tiles (0..33) with clean spacing everywhere!
+  spineCoords.splice(25, 9,
+    [16.8, 25.8],    // 25 (návrat z Východního Chrámového ostrova 71!)
+    [20.8, 28.4],    // 26
+    [22.6, 32.8],    // 27 BRANCH -> [28, 72] (JV most přes zátoku!)
+    [20.4, 37.2],    // 28
+    [16.2, 39.6],    // 29 Bonus / chest
+    [11.4, 39.8],    // 30 Cannon -> 48
+    [6.8, 38.2],     // 31
+    [3.8, 34.4],     // 32 (návrat z 74!)
+    [4.2, 29.8]      // 33 -> 0 (0, 29.0), dist = 4.28!
+  );
+
+  const spineTypes = [
+    "start", "keys", "cannon", "item", "branch",       // 0–4
+    "pain", "bonus", "keys", "branch",                 // 5–8
+    "item", "reaper", "branch",                        // 9–11
+    "pain", "bonus", "heal", "keys", "chaos",          // 12–16
+    "reaper", "cannon", "bonus", "duel", "branch",     // 17–21
+    "keys", "item", "bonus", "heal", "pain",           // 22–26
+    "branch", "keys", "bonus", "cannon", "duel",       // 27–31
+    "heal", "reaper",                                  // 32–33
+  ];
+
+  const tiles = makeChain(spineCoords, spineTypes, "harbor", {
+    startId: 0,
+    closed: true,
+    baseY: (i) => (i >= 11 && i <= 17 ? 0.72 : i >= 18 && i <= 24 ? 0.58 : i >= 9 && i <= 10 ? 0.64 : 0.52),
+  });
+  for (let i = 0; i < 34; i++) {
+    tiles[i].biome = i >= 12 && i <= 17 ? "volcano" : i >= 18 && i <= 24 ? "jungle" : i >= 9 && i <= 11 ? "fortress" : "harbor";
   }
 
-  // 5 obloukových zkratek / mostů striktně v oddělených sektorech (žádné křížení!)
-  const makeArcBridge = (ids, types, fromId, toId, biome, innerRx = 20.6, innerRz = 19.0) => {
-    const a0 = outerAngle(fromId);
-    let a1 = outerAngle(toId);
-    if (a1 < a0) a1 += Math.PI * 2;
-    const hFrom = tiles[fromId].y;
-    const hTo = tiles[toId].y;
-    return ids.map((id, idx) => {
-      const f = (idx + 1) / (ids.length + 1);
-      const ang = a0 + (a1 - a0) * f;
-      const dip = Math.sin(f * Math.PI);
-      const pOut = outerRadiusAt(ang);
-      const ix = Math.cos(ang) * innerRx;
-      const iz = Math.sin(ang) * innerRz;
-      const x = pOut.x + (ix - pOut.x) * dip;
-      const z = pOut.z + (iz - pOut.z) * dip;
-      const y = Math.max(hFrom, hTo) + 0.14 + dip * 0.9;
-      return {
-        id,
-        x: Number(x.toFixed(2)),
-        y: Number(y.toFixed(2)),
-        z: Number(z.toFixed(2)),
-        type: types[idx],
-        biome,
-        next: [idx === ids.length - 1 ? toId : ids[idx + 1]],
-        branchLabels: null,
-        cannonTarget: null,
-        isBridge: true,
-      };
-    });
-  };
+  // 2) Volitelný okruh #1 — JZ Pirátský poloostrov (4 -> 34..43 -> 8, kolem Pirátské hospody u (-33.5, 13.5))
+  const pirateLoop = makeChain(
+    [
+      [-21.2, 22.8], // 34 bridge
+      [-26.2, 24.4], // 35
+      [-31.4, 24.6], // 36 Bonus
+      [-36.6, 23.0], // 37
+      [-40.8, 19.4], // 38 Cannon -> 65
+      [-42.6, 14.4], // 39
+      [-41.8, 9.2],  // 40 Bonus
+      [-38.4, 5.2],  // 41
+      [-33.2, 2.8],  // 42
+      [-27.8, 1.4],  // 43 bridge -> 8 (-15.0, 0.8)? Add wider spread cleanly below!
+    ],
+    ["keys", "item", "bonus", "duel", "cannon", "pain", "bonus", "heal", "reaper", "keys"],
+    "harbor",
+    {
+      startId: 34,
+      isBridgeFlags: [true, false, false, false, false, false, false, false, false, true],
+      baseY: (i) => (i === 0 || i === 9 ? 0.64 : 0.54),
+    }
+  );
+  // Adjust 43 closer to 8 (-15.0, 0.8) so the return bridge isn't overly long
+  pirateLoop[9].x = -21.2; pirateLoop[9].z = 1.4;
+  pirateLoop[8].x = -26.8; pirateLoop[8].z = 2.0;
+  pirateLoop[7].x = -32.4; pirateLoop[7].z = 2.8;
+  pirateLoop[6].x = -37.6; pirateLoop[6].z = 5.4;
+  pirateLoop[5].x = -41.4; pirateLoop[5].z = 10.2;
+  pirateLoop[4].x = -42.0; pirateLoop[4].z = 15.8;
+  pirateLoop[3].x = -39.6; pirateLoop[3].z = 21.0;
+  pirateLoop[2].x = -34.6; pirateLoop[2].z = 24.4;
+  pirateLoop[1].x = -28.6; pirateLoop[1].z = 24.6;
+  pirateLoop[0].x = -22.2; pirateLoop[0].z = 23.0;
+  pirateLoop[9].next = [8];
 
-  tiles.push(...makeArcBridge([54, 55, 56, 57, 58], ["keys", "item", "bonus", "pain", "chaos"], 4, 11, "harbor"));
-  tiles.push(...makeArcBridge([59, 60, 61, 62, 63], ["item", "keys", "bonus", "heal", "pain"], 16, 22, "jungle"));
-  tiles.push(...makeArcBridge([64, 65, 66, 67, 68], ["chaos", "pain", "bonus", "item", "duel"], 27, 33, "volcano"));
-  tiles.push(...makeArcBridge([69, 70, 71, 72, 73], ["keys", "duel", "bonus", "heal", "item"], 38, 44, "fortress"));
-  tiles.push(...makeArcBridge([74, 75, 76, 77, 78], ["pain", "item", "bonus", "keys", "heal"], 49, 1, "harbor"));
+  // 3) Volitelný okruh #2 — SZ Ostrov pevnosti (11 -> 44..53 -> 15, kolem Věže kostlivců u (-22.0, -30.5))
+  const fortressLoop = makeChain(
+    [
+      [-16.4, -16.8], // 44 bridge
+      [-21.8, -19.2], // 45
+      [-26.8, -22.4], // 46 Bonus
+      [-29.2, -27.4], // 47
+      [-28.4, -32.6], // 48 Cannon -> 30
+      [-24.4, -36.4], // 49
+      [-18.8, -37.6], // 50 Bonus
+      [-13.0, -36.2], // 51
+      [-7.6, -33.2],  // 52
+      [-2.2, -28.6],  // 53 bridge -> 15 (7.8, -18.2)
+    ],
+    ["keys", "pain", "bonus", "item", "cannon", "duel", "bonus", "heal", "reaper", "keys"],
+    "fortress",
+    {
+      startId: 44,
+      isBridgeFlags: [true, false, false, false, false, false, false, false, false, true],
+      baseY: (i) => (i === 0 || i === 9 ? 0.72 : 0.64),
+    }
+  );
+  // Smooth loop return into tile 15 (7.8, -18.2)
+  fortressLoop[9].x = 4.6;  fortressLoop[9].z = -24.2;
+  fortressLoop[8].x = -0.2; fortressLoop[8].z = -28.4;
+  fortressLoop[7].x = -5.6; fortressLoop[7].z = -31.8;
+  fortressLoop[6].x = -11.4; fortressLoop[6].z = -33.6;
+  fortressLoop[5].x = -17.4; fortressLoop[5].z = -33.4;
+  fortressLoop[4].x = -23.0; fortressLoop[4].z = -31.0;
+  fortressLoop[3].x = -26.2; fortressLoop[3].z = -26.4;
+  fortressLoop[2].x = -25.6; fortressLoop[2].z = -21.0;
+  fortressLoop[1].x = -21.4; fortressLoop[1].z = -17.4;
+  fortressLoop[0].x = -16.4; fortressLoop[0].z = -15.6;
+  fortressLoop[9].next = [15];
 
-  // Samostatný Hřbitov (ID 79) vně políčka 39 — žádná cesta na něj nevede, jen východ zpět na 39!
-  const t39 = tiles[39];
-  const len39 = Math.hypot(t39.x, t39.z) || 1;
-  tiles.push({
+  // 4) Středová cesta napříč ostrovem pod Sopkou (8 -> 54..59 -> 20, prořezává střed mapy!)
+  const centerHighway = makeChain(
+    [
+      [-10.2, 3.4],  // 54
+      [-5.2, 5.2],   // 55
+      [-0.2, 6.2],   // 56 Bonus / chest
+      [4.8, 6.2],    // 57
+      [9.6, 5.4],    // 58
+      [13.8, 4.2],   // 59 -> 20 (18.2, 3.0)
+    ],
+    ["keys", "chaos", "bonus", "item", "duel", "pain"],
+    "volcano",
+    {
+      startId: 54,
+      isBridgeFlags: [true, true, false, false, true, true],
+      baseY: 0.78,
+    }
+  );
+  centerHighway[5].next = [20];
+
+  // 5) Volitelný okruh #3 — Východní Chrámový ostrov (21 -> 60..71 -> 25, kolem Mayské pyramidy u (36.0, 16.5))
+  const templeLoop = makeChain(
+    [
+      [23.8, 7.6],   // 60 bridge
+      [29.0, 6.4],   // 61
+      [34.4, 6.4],   // 62 Bonus / chest
+      [39.6, 8.0],   // 63
+      [43.8, 11.6],  // 64
+      [45.6, 16.6],  // 65 Cannon -> 38
+      [44.8, 22.0],  // 66 Bonus / chest
+      [41.4, 26.2],  // 67
+      [36.4, 28.2],  // 68
+      [30.8, 28.4],  // 69 Bonus / chest
+      [26.2, 26.8],  // 70
+      [22.4, 24.4],  // 71 bridge -> 25 (16.8, 25.8)
+    ],
+    ["keys", "item", "bonus", "pain", "duel", "cannon", "bonus", "heal", "reaper", "bonus", "chaos", "keys"],
+    "jungle",
+    {
+      startId: 60,
+      isBridgeFlags: [true, false, false, false, false, false, false, false, false, false, false, true],
+      baseY: (i) => (i === 0 || i === 11 ? 0.66 : 0.58),
+    }
+  );
+  templeLoop[11].next = [25];
+
+  // 6) JV most přes lagunu (27 -> 72..74 -> 32)
+  const lagoonShortcut = makeChain(
+    [
+      [17.6, 33.2], // 72 bridge
+      [12.8, 33.4], // 73 Bonus / chest
+      [8.2, 33.8],  // 74 bridge -> 32 (3.8, 34.4)
+    ],
+    ["keys", "bonus", "heal"],
+    "harbor",
+    {
+      startId: 72,
+      isBridgeFlags: [true, true, true],
+      baseY: 0.68,
+    }
+  );
+  lagoonShortcut[2].next = [32];
+
+  // 7) Samostatný Hřbitov mimo cestu (ID 75 -> 17)
+  const graveyardTile = {
     id: GRAVEYARD_TILE_ID,
-    x: Number((t39.x + (t39.x / len39) * 4.4).toFixed(2)),
+    x: 21.8,
     y: 0.64,
-    z: Number((t39.z + (t39.z / len39) * 4.4).toFixed(2)),
+    z: -16.8,
     type: "graveyard",
     biome: "fortress",
-    next: [39],
+    next: [17],
     branchLabels: null,
     cannonTarget: null,
     isBridge: false,
     isOffPath: true,
-  });
-
-  return tiles;
-})();
-
-// Otevřená náměstí pro dominanty mezi mosty (ověřené přesným výpočtem kolizí!)
-function polarPlaza(outerIdx, radius) {
-  const ang = outerAngle(outerIdx);
-  return { x: Number((Math.cos(ang) * radius).toFixed(2)), z: Number((Math.sin(ang) * radius).toFixed(2)) };
-}
-
-export const BOARD_LANDMARKS = (() => {
-  const tavern = polarPlaza(13.5, 25.0);
-  const pyramid = polarPlaza(24.5, 25.2);
-  const fortress = polarPlaza(35.5, 25.2);
-  const lagoon = polarPlaza(46.5, 25.4);
-  return {
-    volcano:  { x: 0, z: 0, radius: 9.8 },
-    moat:     { x: 0, z: 0, radius: 11.4 },
-    tavern:   { x: tavern.x, z: tavern.z, radius: 3.8 },
-    pyramid:  { x: pyramid.x, z: pyramid.z, radius: 4.8 },
-    fortress: { x: fortress.x, z: fortress.z, radius: 3.8 },
-    lagoon:   { x: lagoon.x, z: lagoon.z, radius: 4.2 },
-    dock:     { x: -6.5, z: 43.2, radius: 4.0 },
-    ship:     { x: 14.5, z: 50.5, radius: 5.5 },
   };
+
+  const all = [...tiles, ...pirateLoop, ...fortressLoop, ...centerHighway, ...templeLoop, ...lagoonShortcut, graveyardTile];
+
+  // Křižovatky a děla
+  all[4].next = [5, 34];
+  all[4].branchLabels = ["⚓ Přímá cesta", "🏴‍☠️ Pirátský okruh"];
+  all[8].next = [9, 54];
+  all[8].branchLabels = ["🏰 Cesta na sever", "🌋 Středový most"];
+  all[11].next = [12, 44];
+  all[11].branchLabels = ["🔥 Podél hřebene", "💀 Okruh pevnosti"];
+  all[21].next = [22, 60];
+  all[21].branchLabels = ["💧 Kolem laguny", "🏛️ Chrámový ostrov"];
+  all[27].next = [28, 72];
+  all[27].branchLabels = ["🌊 Jižní zátoka", "🌉 Most přes lagunu"];
+
+  for (const [idStr, target] of Object.entries(CANNON_TARGETS)) {
+    all[Number(idStr)].cannonTarget = target;
+  }
+
+  return all;
 })();
+
+// 4 oddělené ostrovy + Hřbitovní skalisko (oceán teče mezi nimi pod mosty!)
+export const BOARD_ISLANDS = [
+  { id: "main",     x: 1.5,   z: 8.5,   rx: 23.0, rz: 31.0, biome: "harbor",   y: -0.21 },
+  { id: "pirate",   x: -32.2, z: 13.4,  rx: 13.5, rz: 14.0, biome: "harbor",   y: -0.22 },
+  { id: "fortress", x: -13.0, z: -25.6, rx: 16.5, rz: 12.2, biome: "fortress", y: -0.20 },
+  { id: "temple",   x: 34.4,  z: 17.4,  rx: 14.5, rz: 13.8, biome: "jungle",   y: -0.21 },
+  { id: "grave",    x: 23.2,  z: -18.0, rx: 5.4,  rz: 4.8,  biome: "fortress", y: -0.22 },
+];
+
+// Dominanty v otevřených náměstích — všechny s ověřenou rezervou >= 2.5 od políček i cest!
+export const BOARD_LANDMARKS = {
+  volcano:  { x: 0.2,   z: -7.2,  radius: 7.2 },
+  moat:     { x: 0.2,   z: -7.2,  radius: 8.8 },
+  tavern:   { x: -32.0, z: 13.6,  radius: 3.8 },
+  fortress: { x: -14.8, z: -25.0, radius: 3.8 },
+  pyramid:  { x: 34.6,  z: 17.4,  radius: 4.6 },
+  lagoon:   { x: 1.6,   z: 16.8,  radius: 4.2 },
+  dock:     { x: -4.2,  z: 45.2,  radius: 4.0 },
+  ship:     { x: -21.0, z: 42.5,  radius: 5.2 },
+};
 
 export function getTile(id) {
   return BOARD_TILES[id] || BOARD_TILES[0];
@@ -267,9 +582,6 @@ export function shortestDistTo(fromId, targetId) {
   return p.length > 0 ? p.length - 1 : 999;
 }
 
-/**
- * Neorientovaná vzdálenost po políčkách (vpřed i vzad) — pro kontrolu dosahu zbraní!
- */
 export function undirectedTileDist(fromId, toId) {
   if (fromId === toId) return 0;
   const adj = new Map();

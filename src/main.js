@@ -61,8 +61,18 @@ class RezbaPartyApp {
       modalLayer: this.modalLayer,
       onAction: (act) => this.transport?.pushAction(act),
       onToggleOverview: (enabled) => this.boardScene.setOverview(enabled),
+      onCameraAction: (cmd) => {
+        if (cmd === "zoom_in") this.boardScene.zoomBy(0.76);
+        else if (cmd === "zoom_out") this.boardScene.zoomBy(1.3);
+        else if (cmd === "rotate") this.boardScene.rotateBy(Math.PI / 4);
+        else if (cmd === "reset") this.boardScene.resetCameraToActive();
+      },
       onLeaveMatch: () => this.confirmLeaveMatch(),
     });
+    this.boardScene.onCameraModeChange = ({ freeCam, overview }) => {
+      this.boardHUD.setCameraMode({ freeCam, overview });
+      if (this.state?.screen === "board") this.boardHUD.render(this.state, this.myId);
+    };
 
     this.resultsUI = new ResultsUI({
       container: document.getElementById("results-layer"),
@@ -75,6 +85,7 @@ class RezbaPartyApp {
     this.lobbyUI.renderLanding();
     bgm.setTheme("lobby");
     this.sm.showBoard();
+    this.boardScene.setBoardInteractive(false);
     this.boardScene.setOverlayVisible(false);
 
     this._lastFrame = performance.now();
@@ -187,6 +198,7 @@ class RezbaPartyApp {
     this.state = null;
     this._activeMgKey = null;
     this.sm.showBoard();
+    this.boardScene.setBoardInteractive(false);
     this.boardScene.setOverlayVisible(false);
     this.sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.011 });
     this.lobbyUI.show();
@@ -229,6 +241,7 @@ class RezbaPartyApp {
     this.bannerLayer.innerHTML = "";
     this.boardHUD.hide();
     this.boardScene.hideLabels();
+    this.boardScene.setBoardInteractive(false);
     this.boardScene.setOverlayVisible(false);
     this.resultsUI.hide();
     this.lobbyUI.hide();
@@ -255,7 +268,8 @@ class RezbaPartyApp {
       this._activeMgKey = null;
       this.resultsUI.hide();
       this.sm.showBoard();
-      this.sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.0058, sunColor: 0xfff1d6, sunIntensity: 1.85 });
+      this.sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.0046, sunColor: 0xfff1d6, sunIntensity: 1.85 });
+      this.boardScene.setBoardInteractive(true);
       this.boardScene.setOverlayVisible(true);
       this.boardScene.syncState(state);
       this.boardHUD.show();
@@ -269,12 +283,14 @@ class RezbaPartyApp {
       if (this.mgManager.active) this.mgManager.stop();
       this._activeMgKey = null;
       this.boardHUD.hide();
+      this.boardScene.setBoardInteractive(false);
       this.boardScene.hideLabels();
       this.resultsUI.showMinigameResults(state, this.transport.isHost);
       bgm.setTheme("victory");
     } else if (state.screen === "game_over") {
       if (this.mgManager.active) this.mgManager.stop();
       this.boardHUD.hide();
+      this.boardScene.setBoardInteractive(false);
       this.boardScene.hideLabels();
       this.resultsUI.showGameOver(state, this.transport.isHost);
       bgm.setTheme("victory");

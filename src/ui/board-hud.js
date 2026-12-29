@@ -12,13 +12,21 @@ function hpToneClass(hp) {
 }
 
 export class BoardHUD {
-  constructor({ container, modalLayer, onAction, onToggleOverview, onLeaveMatch }) {
+  constructor({ container, modalLayer, onAction, onToggleOverview, onCameraAction, onLeaveMatch }) {
     this.el = container;
     this.modalLayer = modalLayer;
     this.onAction = onAction;
     this.onToggleOverview = onToggleOverview;
+    this.onCameraAction = onCameraAction;
     this.onLeaveMatch = onLeaveMatch;
     this.overview = false;
+    this.freeCam = false;
+    this._lastStateKey = "";
+  }
+
+  setCameraMode({ freeCam, overview }) {
+    this.freeCam = Boolean(freeCam);
+    this.overview = Boolean(overview);
     this._lastStateKey = "";
   }
 
@@ -49,6 +57,7 @@ export class BoardHUD {
       s: state.stepsLeft,
       iu: state.itemsUsedThisTurn,
       ov: this.overview,
+      fc: this.freeCam,
       fb: Boolean(state.fastBots),
       m: sfx.isMuted(),
       bm: bgm.isMuted(),
@@ -220,6 +229,12 @@ export class BoardHUD {
             ${canFullscreen() ? `<button id="btn-board-fs" class="hud-icon-btn" type="button" title="Celá obrazovka">${isFullscreen() ? "🗗" : "⛶"}</button>` : ""}
             <button id="btn-board-exit" class="hud-icon-btn" type="button" title="Opustit do menu">🏠</button>
           </div>
+          <div class="pp-cam-bar" title="Ovládání kamery (táhni mapu prstem/myší)">
+            <button id="btn-cam-in" class="hud-icon-btn cam-btn" type="button" title="Přiblížit">＋</button>
+            <button id="btn-cam-out" class="hud-icon-btn cam-btn" type="button" title="Oddálit">－</button>
+            <button id="btn-cam-rot" class="hud-icon-btn cam-btn" type="button" title="Otočit kameru">↻</button>
+            ${(this.freeCam || this.overview) ? `<button id="btn-cam-reset" class="hud-icon-btn cam-btn cam-reset" type="button" title="Zpět na hráče">🎯</button>` : ""}
+          </div>
         </div>
       </div>
       <div class="hud-bottom">${bottomHtml}</div>
@@ -254,6 +269,22 @@ export class BoardHUD {
       this.onToggleOverview?.(this.overview);
       this._lastStateKey = "";
       this.render(state, myId);
+    });
+    this.el.querySelector("#btn-cam-in")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onCameraAction?.("zoom_in");
+    });
+    this.el.querySelector("#btn-cam-out")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onCameraAction?.("zoom_out");
+    });
+    this.el.querySelector("#btn-cam-rot")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onCameraAction?.("rotate");
+    });
+    this.el.querySelector("#btn-cam-reset")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.onCameraAction?.("reset");
     });
     this.el.querySelector("#btn-order-roll")?.addEventListener("click", () => {
       sfx.playDiceTick();

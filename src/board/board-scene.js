@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
+import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile, shortestPathTo } from "./board-map.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
 import { getAvatar } from "../config/constants.js";
@@ -714,6 +714,19 @@ export class BoardScene {
     this.dieTimer = 0;
 
     this.overviewMode = false;
+    this.boardInteractive = false;
+    this.freeCamActive = false;
+    this.freeCamTarget = new THREE.Vector3(0, 0.5, 4);
+    this.freeCamDist = 26;
+    this.freeCamYaw = 0;
+    this.freeCamPitch = 0.78;
+    this.onCameraModeChange = null;
+    this._lastPhaseSeen = null;
+    this._camKeys = new Set();
+    this._camPointers = new Map();
+    this._camPinchPrev = null;
+    this._camDragButton = 0;
+    this._lastFocusPos = new THREE.Vector3(0, 0.5, 4);
     this.activePlayerId = null;
     this.currentChestTile = CHEST_SPOTS[0];
     this.currentMimicTile = null;
@@ -723,6 +736,159 @@ export class BoardScene {
     this.popups = [];
 
     this._buildEnvironment();
+    this._bindCameraControls();
+  }
+
+  _emitCameraMode() {
+    this.onCameraModeChange?.({
+      freeCam: this.freeCamActive,
+      overview: this.overviewMode,
+    });
+  }
+
+  _ensureFreeCamFromCurrent() {
+    if (!this.freeCamActive) {
+      this.freeCamActive = true;
+      this.overviewMode = false;
+      this.freeCamTarget.copy(this.sm.camLookCurrent || this._lastFocusPos);
+      const off = this.sm.camera.position.clone().sub(this.freeCamTarget);
+      this.freeCamDist = Math.max(13, Math.min(98, off.length() || 26));
+      this.freeCamYaw = Math.atan2(off.x, off.z);
+      const horiz = Math.hypot(off.x, off.z) || 1;
+      this.freeCamPitch = Math.max(0.42, Math.min(1.18, Math.atan2(off.y, horiz)));
+      this._emitCameraMode();
+    }
+  }
+
+  _clampFreeCamTarget() {
+    this.freeCamTarget.x = Math.max(-52, Math.min(52, this.freeCamTarget.x));
+    this.freeCamTarget.z = Math.max(-44, Math.min(44, this.freeCamTarget.z));
+  }
+
+  setBoardInteractive(enabled) {
+    this.boardInteractive = Boolean(enabled);
+    if (!this.boardInteractive) {
+      this._camPointers.clear();
+      this._camPinchPrev = null;
+      this._camKeys.clear();
+    }
+  }
+
+  zoomBy(factor = 0.8) {
+    this._ensureFreeCamFromCurrent();
+    this.freeCamDist = Math.max(13, Math.min(98, this.freeCamDist * factor));
+    this._emitCameraMode();
+  }
+
+  rotateBy(deltaYaw = Math.PI / 4) {
+    this._ensureFreeCamFromCurrent();
+    this.freeCamYaw += deltaYaw;
+    this._emitCameraMode();
+  }
+
+  resetCameraToActive() {
+    this.freeCamActive = false;
+    this.overviewMode = false;
+    this.freeCamYaw = 0;
+    this.freeCamPitch = 0.78;
+    this.freeCamDist = 26;
+    this._emitCameraMode();
+  }
+
+  _bindCameraControls() {
+    const canvas = this.sm?.canvas;
+    if (!canvas) return;
+    const modalOpen = () => {
+      const m = document.getElementById("modal-layer");
+      return Boolean(m && !m.classList.contains("hidden"));
+    };
+
+    canvas.addEventListener("contextmenu", (e) => {
+      if (this.boardInteractive) e.preventDefault();
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!this.boardInteractive || modalOpen()) return;
+      this._camPointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, alt: e.altKey });
+      if (this._camPointers.size === 1) {
+        this._camDragButton = e.button;
+      } else if (this._camPointers.size === 2) {
+        const pts = Array.from(this._camPointers.values());
+        this._camPinchPrev = {
+          dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1,
+          ang: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x),
+        };
+      }
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!this.boardInteractive || !this._camPointers.has(e.pointerId)) return;
+      const prev = this._camPointers.get(e.pointerId);
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
+
+      if (this._camPointers.size === 1) {
+        if (Math.hypot(dx, dy) < 0.5) return;
+        this._ensureFreeCamFromCurrent();
+        const isOrbit = prev.button === 2 || prev.alt || e.buttons === 2;
+        if (isOrbit) {
+          this.freeCamYaw -= dx * 0.008;
+          this.freeCamPitch = Math.max(0.42, Math.min(1.18, this.freeCamPitch + dy * 0.006));
+        } else {
+          const panScale = this.freeCamDist * 0.0021;
+          const sinY = Math.sin(this.freeCamYaw);
+          const cosY = Math.cos(this.freeCamYaw);
+          this.freeCamTarget.x += (-dx * cosY - dy * sinY) * panScale;
+          this.freeCamTarget.z += (dx * sinY - dy * cosY) * panScale;
+          this._clampFreeCamTarget();
+        }
+      } else if (this._camPointers.size === 2) {
+        const pts = Array.from(this._camPointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const ang = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        if (this._camPinchPrev) {
+          this._ensureFreeCamFromCurrent();
+          const ratio = this._camPinchPrev.dist / dist;
+          this.freeCamDist = Math.max(13, Math.min(98, this.freeCamDist * ratio));
+          let dAng = ang - this._camPinchPrev.ang;
+          while (dAng > Math.PI) dAng -= Math.PI * 2;
+          while (dAng < -Math.PI) dAng += Math.PI * 2;
+          this.freeCamYaw -= dAng * 0.85;
+        }
+        this._camPinchPrev = { dist, ang };
+      }
+    });
+
+    const endPtr = (e) => {
+      this._camPointers.delete(e.pointerId);
+      if (this._camPointers.size < 2) this._camPinchPrev = null;
+    };
+    canvas.addEventListener("pointerup", endPtr);
+    canvas.addEventListener("pointercancel", endPtr);
+
+    canvas.addEventListener("wheel", (e) => {
+      if (!this.boardInteractive || modalOpen()) return;
+      e.preventDefault();
+      this._ensureFreeCamFromCurrent();
+      const factor = e.deltaY > 0 ? 1.12 : 0.89;
+      this.freeCamDist = Math.max(13, Math.min(98, this.freeCamDist * factor));
+    }, { passive: false });
+
+    window.addEventListener("keydown", (e) => {
+      if (!this.boardInteractive || modalOpen()) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "q", "e"].includes(k)) {
+        this._camKeys.add(k);
+        this._ensureFreeCamFromCurrent();
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      this._camKeys.delete(e.key.toLowerCase());
+    });
   }
 
   _buildEnvironment() {
@@ -761,107 +927,112 @@ export class BoardScene {
     this.ocean.receiveShadow = true;
     this.root.add(this.ocean);
 
-    // Bílá mořská pěna kolem břehů
-    this.foamRing = new THREE.Mesh(
-      new THREE.RingGeometry(41.2, 45.2, 48),
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.52, side: THREE.DoubleSide })
-    );
-    this.foamRing.rotation.x = -Math.PI / 2;
-    this.foamRing.position.y = -1.18;
+    // Bílá mořská pěna kolem všech 4 ostrovů + Hřbitovní skály
+    this.foamRing = new THREE.Group();
+    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+    const sandBaseMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
+    const grassTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.86 });
+    const stoneTopMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9 });
+    const jungleTopMat = new THREE.MeshStandardMaterial({ map: getTexture("grass"), color: 0x4ade80, roughness: 0.84 });
+
+    for (const isl of BOARD_ISLANDS) {
+      const foam = new THREE.Mesh(new THREE.RingGeometry(0.98, 1.12, 36), foamMat);
+      foam.rotation.x = -Math.PI / 2;
+      foam.scale.set(isl.rx + 1.8, isl.rz + 1.8, 1);
+      foam.position.set(isl.x, -1.16, isl.z);
+      this.foamRing.add(foam);
+
+      const sandMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.12, 2.3, 32), sandBaseMat);
+      sandMesh.scale.set(isl.rx + 1.1, 1, isl.rz + 1.1);
+      sandMesh.position.set(isl.x, -1.04, isl.z);
+      sandMesh.receiveShadow = true;
+      this.root.add(sandMesh);
+
+      const topMat = isl.biome === "fortress" ? stoneTopMat : isl.biome === "jungle" ? jungleTopMat : grassTopMat;
+      const topMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.65, 32), topMat);
+      topMesh.scale.set(isl.rx, 1, isl.rz);
+      topMesh.position.set(isl.x, isl.y, isl.z);
+      topMesh.receiveShadow = true;
+      this.root.add(topMesh);
+    }
     this.root.add(this.foamRing);
 
-    // Vzdálené ostrůvky a mořské útesy na horizontu oceánu (R = 66..80)
+    // Vzdálené ostrůvky a mořské útesy na horizontu oceánu (R = 72..90)
     const farSandMat = new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 });
     const farRockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.92, flatShading: true });
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.3;
-      const r = 66 + (i % 3) * 7.0;
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.3;
+      const r = 74 + (i % 3) * 8.0;
       const ox = Math.cos(a) * r;
       const oz = Math.sin(a) * r;
       if (i % 2 === 0) {
-        const isl = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 6.2, 1.8, 10), farSandMat);
+        const isl = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 6.4, 1.8, 10), farSandMat);
         isl.position.set(ox, -1.15, oz);
         const palm = createPalmTree(1.45);
         palm.position.set(ox, -0.35, oz);
         palm.rotation.y = i * 1.3;
         this.root.add(isl, palm);
       } else {
-        const crag = new THREE.Mesh(new THREE.ConeGeometry(3.6, 6.8 + (i % 3) * 2.4, 6), farRockMat);
+        const crag = new THREE.Mesh(new THREE.ConeGeometry(3.8, 7.0 + (i % 3) * 2.4, 6), farRockMat);
         crag.position.set(ox, 1.1, oz);
         this.root.add(crag);
       }
     }
 
-    // Spodní písečný základ zvětšeného ostrova (+55 % větší!)
-    const sand = new THREE.Mesh(
-      new THREE.CylinderGeometry(41.0, 45.2, 2.4, 40),
-      new THREE.MeshStandardMaterial({ map: getTexture("sand"), roughness: 0.9 })
-    );
-    sand.position.y = -1.05;
-    sand.receiveShadow = true;
-    this.root.add(sand);
-
-    // Hlavní zelená travnatá plošina (horní plocha y = 0.12 — striktně pod všemi políčky!)
-    const grass = new THREE.Mesh(
-      new THREE.CylinderGeometry(38.6, 41.0, 0.65, 40),
-      new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.86 })
-    );
-    grass.position.y = -0.21;
-    grass.receiveShadow = true;
-    this.root.add(grass);
-
-    // Podstavy biomů přesně pod jejich dominantami (horní plocha <= 0.28, hluboko pod políčky y >= 0.52!)
+    // Podstavy biomů přesně pod jejich dominantami (horní plocha <= 0.24, hluboko pod políčky y >= 0.52!)
+    const vx = BOARD_LANDMARKS.volcano.x;
+    const vz = BOARD_LANDMARKS.volcano.z;
     const volcanoRidge = new THREE.Mesh(
-      new THREE.CylinderGeometry(12.2, 14.0, 0.36, 20),
+      new THREE.CylinderGeometry(9.6, 11.2, 0.34, 20),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x8c7f73, roughness: 0.9 })
     );
-    volcanoRidge.position.set(0, 0.02, 0);
+    volcanoRidge.position.set(vx, 0.02, vz);
     volcanoRidge.receiveShadow = true;
     this.root.add(volcanoRidge);
 
     const fortressBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.6, 6.6, 0.34, 14),
+      new THREE.CylinderGeometry(5.2, 6.2, 0.34, 14),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x94a3b8, roughness: 0.85 })
     );
     fortressBase.position.set(BOARD_LANDMARKS.fortress.x, 0.02, BOARD_LANDMARKS.fortress.z);
     fortressBase.receiveShadow = true;
     this.root.add(fortressBase);
 
-    // Centrální sopečný kráter s animovanou lávou
+    // Centrální sopečný kráter s animovanou lávou (u (0.2, -7.2) nad středovou cestou!)
     this.lavaTex = getTexture("lava");
     const volcano = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.6, 9.2, 8.6, 14),
+      new THREE.CylinderGeometry(3.6, 7.2, 7.6, 14),
       new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x6b5e54, roughness: 0.9, flatShading: true })
     );
-    volcano.position.y = 4.0;
+    volcano.position.set(vx, 3.6, vz);
     volcano.castShadow = true;
     volcano.receiveShadow = true;
     this.root.add(volcano);
 
     this.lavaPool = new THREE.Mesh(
-      new THREE.CircleGeometry(4.15, 22),
+      new THREE.CircleGeometry(3.25, 22),
       new THREE.MeshBasicMaterial({ map: this.lavaTex })
     );
     this.lavaPool.rotation.x = -Math.PI / 2;
-    this.lavaPool.position.y = 8.36;
+    this.lavaPool.position.set(vx, 7.46, vz);
     this.root.add(this.lavaPool);
 
-    const craterLight = new THREE.PointLight(0xff6b22, 3.8, 32);
-    craterLight.position.set(0, 9.8, 0);
+    const craterLight = new THREE.PointLight(0xff6b22, 3.8, 30);
+    craterLight.position.set(vx, 8.8, vz);
     this.root.add(craterLight);
 
     // Lávový příkop kolem sopky (y = 0.21 — pod políčky)
     const moat = new THREE.Mesh(
-      new THREE.RingGeometry(8.6, 11.4, 28),
+      new THREE.RingGeometry(6.8, 8.8, 28),
       new THREE.MeshBasicMaterial({ map: this.lavaTex, side: THREE.DoubleSide })
     );
     moat.rotation.x = -Math.PI / 2;
-    moat.position.y = 0.21;
+    moat.position.set(vx, 0.21, vz);
     this.root.add(moat);
 
     // ===== VÝRAZNÉ LANDMARKY BIOMŮ (ověřeno v BOARD_LANDMARKS: nulový překryv s políčky i mosty!) =====
     const dock = new THREE.Mesh(
-      new THREE.BoxGeometry(4.6, 0.58, 10.2),
+      new THREE.BoxGeometry(4.6, 0.58, 12.2),
       new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.85 })
     );
     dock.position.set(BOARD_LANDMARKS.dock.x, -0.35, BOARD_LANDMARKS.dock.z);
@@ -873,19 +1044,19 @@ export class BoardScene {
     this.ship.rotation.y = 0.48;
     this.root.add(this.ship);
 
-    // Pirátská hospoda / strážní věž (nová dominanta jihozápadního náměstí!)
+    // Pirátská hospoda (střed JZ Pirátského poloostrova!)
     const tavern = createPirateTavern();
     tavern.position.set(BOARD_LANDMARKS.tavern.x, 0.12, BOARD_LANDMARKS.tavern.z);
     tavern.lookAt(0, 0.12, 0);
     this.root.add(tavern);
 
-    // Mayská pyramida (čistě v otevřeném náměstí bez překryvu políček!)
+    // Mayská pyramida (střed Východního Chrámového ostrova!)
     this.pyramid = createMayanPyramid();
     this.pyramid.position.set(BOARD_LANDMARKS.pyramid.x, 0.12, BOARD_LANDMARKS.pyramid.z);
     this.pyramid.lookAt(0, 0.12, 0);
     this.root.add(this.pyramid);
 
-    // Smaragdová laguna
+    // Smaragdová laguna (jih hlavního ostrova)
     const lagoon = new THREE.Mesh(
       new THREE.CircleGeometry(4.1, 24),
       new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.3 })
@@ -894,63 +1065,50 @@ export class BoardScene {
     lagoon.position.set(BOARD_LANDMARKS.lagoon.x, 0.2, BOARD_LANDMARKS.lagoon.z);
     this.root.add(lagoon);
 
-    // Pevnost kostlivců (hradní věž s krystaly)
+    // Pevnost kostlivců (střed SZ Ostrova pevnosti!)
     const tower = createFortressTower();
     tower.position.set(BOARD_LANDMARKS.fortress.x, 0.12, BOARD_LANDMARKS.fortress.z);
     this.root.add(tower);
 
-    // 3D Hřbitov za samostatným políčkem GRAVEYARD_TILE_ID (79) — místo, kam odchází zemřelí hráči!
+    // 3D Hřbitov za samostatným políčkem GRAVEYARD_TILE_ID (75) — vlastní malé skalisko!
     const gt = getTile(GRAVEYARD_TILE_ID);
-    const gLen = Math.hypot(gt.x, gt.z) || 1;
-    const gx = gt.x + (gt.x / gLen) * 2.55;
-    const gz = gt.z + (gt.z / gLen) * 2.55;
+    const gx = gt.x + 2.2;
+    const gz = gt.z - 2.0;
     this.graveyardProp = createGraveyardProp();
     this.graveyardProp.position.set(gx, 0.16, gz);
     this.graveyardProp.lookAt(gt.x, 0.16, gt.z);
     this.root.add(this.graveyardProp);
 
-    // Palmy, kameny a keře — s přísnou kontrolou kolize s políčky, cestami i dominantami!
+    // Palmy, kameny a keře rozmístěné po všech 4 ostrovech (přísná kontrola kolize isClearOfBoard!)
     const rockMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.9, flatShading: true });
     const bushMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
-    for (let i = 0; i < 36; i++) {
-      const ang = (i / 36) * Math.PI * 2 + 0.08;
-      const dist = 40.8 + (i % 3) * 1.3;
-      const px = Math.cos(ang) * dist;
-      const pz = Math.sin(ang) * dist;
-      if (isClearOfBoard(px, pz, 3.2, false)) {
-        const palm = createPalmTree(0.95 + (i % 3) * 0.24);
-        palm.position.set(px, -0.1, pz);
-        palm.rotation.y = Math.random() * Math.PI * 2;
-        this.root.add(palm);
-      }
-
-      const rx = Math.cos(ang + 0.09) * (dist - 1.1);
-      const rz = Math.sin(ang + 0.09) * (dist - 1.1);
-      if (i % 2 === 0 && isClearOfBoard(rx, rz, 2.9, false)) {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95 + (i % 3) * 0.32, 0), rockMat);
-        rock.position.set(rx, 0.15, rz);
-        rock.castShadow = true;
-        this.root.add(rock);
-      }
-    }
-
-    // Vnitřní dekorace (palmy a kvetoucí keře mezi lávovým příkopem a cestami)
-    for (let i = 0; i < 24; i++) {
-      const ang = (i / 24) * Math.PI * 2 + 0.15;
-      const r = 14.8 + (i % 2) * 1.6;
-      const bx = Math.cos(ang) * r;
-      const bz = Math.sin(ang) * r;
-      if (isClearOfBoard(bx, bz, 3.4, true)) {
-        if (i % 4 === 0) {
-          const palm = createPalmTree(0.88);
-          palm.position.set(bx, 0.12, bz);
-          palm.rotation.y = i * 1.2;
-          this.root.add(palm);
-        } else {
-          const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.82, 0), bushMat);
-          bush.position.set(bx, 0.45, bz);
-          bush.castShadow = true;
-          this.root.add(bush);
+    for (const isl of BOARD_ISLANDS) {
+      if (isl.id === "grave") continue;
+      const count = isl.id === "main" ? 20 : 10;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + 0.18;
+        const px = isl.x + Math.cos(ang) * (isl.rx * 0.82);
+        const pz = isl.z + Math.sin(ang) * (isl.rz * 0.82);
+        if (isClearOfBoard(px, pz, 3.0, true)) {
+          if (i % 2 === 0) {
+            const palm = createPalmTree(0.88 + (i % 3) * 0.18);
+            palm.position.set(px, 0.1, pz);
+            palm.rotation.y = i * 1.1;
+            this.root.add(palm);
+          } else {
+            const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.76, 0), bushMat);
+            bush.position.set(px, 0.42, pz);
+            bush.castShadow = true;
+            this.root.add(bush);
+          }
+        }
+        const rx = isl.x + Math.cos(ang + 0.25) * (isl.rx * 0.62);
+        const rz = isl.z + Math.sin(ang + 0.25) * (isl.rz * 0.62);
+        if (i % 3 === 0 && isClearOfBoard(rx, rz, 3.2, true)) {
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85 + (i % 2) * 0.28, 0), rockMat);
+          rock.position.set(rx, 0.16, rz);
+          rock.castShadow = true;
+          this.root.add(rock);
         }
       }
     }
@@ -1074,7 +1232,7 @@ export class BoardScene {
     // Zlatá tečkovaná cesta k truhle (breadcrumb trail)
     const dotGeo = new THREE.SphereGeometry(0.18, 8, 8);
     const dotMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 });
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 44; i++) {
       const dot = new THREE.Mesh(dotGeo, dotMat);
       dot.visible = false;
       this.root.add(dot);
@@ -1197,6 +1355,10 @@ export class BoardScene {
 
   syncState(state) {
     if (!state || !state.players) return;
+    if (this._lastPhaseSeen === "pre_roll" && state.phase === "rolling" && this._camPointers.size === 0 && this.freeCamActive) {
+      this.resetCameraToActive();
+    }
+    this._lastPhaseSeen = state.phase;
     this.activePlayerId = state.activePlayerId || null;
     if (state.chestTileId !== undefined && state.chestTileId !== this.currentChestTile) {
       this._placeChest(state.chestTileId);
@@ -1906,6 +2068,10 @@ export class BoardScene {
 
   setOverview(enabled) {
     this.overviewMode = Boolean(enabled);
+    if (this.overviewMode) {
+      this.freeCamActive = false;
+    }
+    this._emitCameraMode();
   }
 
   setOverlayVisible(visible) {
@@ -2249,14 +2415,37 @@ export class BoardScene {
       }
     }
 
+    this._lastFocusPos.copy(focusTarget);
+
+    // Klávesnicové posouvání kamery (WASD / šipky / Q / E)
+    if (this.boardInteractive && this.freeCamActive && this._camKeys.size > 0) {
+      const panSpd = this.freeCamDist * 1.15 * dt;
+      const sinY = Math.sin(this.freeCamYaw);
+      const cosY = Math.cos(this.freeCamYaw);
+      let mx = 0, mz = 0;
+      if (this._camKeys.has("a") || this._camKeys.has("arrowleft")) mx -= 1;
+      if (this._camKeys.has("d") || this._camKeys.has("arrowright")) mx += 1;
+      if (this._camKeys.has("w") || this._camKeys.has("arrowup")) mz -= 1;
+      if (this._camKeys.has("s") || this._camKeys.has("arrowdown")) mz += 1;
+      if (mx !== 0 || mz !== 0) {
+        const len = Math.hypot(mx, mz) || 1;
+        mx /= len; mz /= len;
+        this.freeCamTarget.x += (mx * cosY + mz * sinY) * panSpd;
+        this.freeCamTarget.z += (-mx * sinY + mz * cosY) * panSpd;
+        this._clampFreeCamTarget();
+      }
+      if (this._camKeys.has("q")) this.freeCamYaw -= dt * 1.5;
+      if (this._camKeys.has("e")) this.freeCamYaw += dt * 1.5;
+    }
+
     if (isLobby) {
-      const a = elapsed * 0.12;
+      const a = elapsed * 0.11;
       this.sm.setCameraTarget(
-        { x: Math.cos(a) * 62, y: 34, z: Math.sin(a) * 62 },
-        { x: 0, y: 2.0, z: 0 },
+        { x: Math.cos(a) * 76, y: 40, z: Math.sin(a) * 76 + 4 },
+        { x: 0, y: 1.5, z: 4 },
         3.0
       );
-      this.sm.setSunShadowFocus(0, 0, 54);
+      this.sm.setSunShadowFocus(0, 4, 62);
     } else if (this.fxCameraFocus) {
       const ft = this.fxCameraFocus.target;
       this.sm.setCameraTarget(
@@ -2265,22 +2454,35 @@ export class BoardScene {
         6.0
       );
       this.sm.setSunShadowFocus(ft.x, ft.z, 26);
+    } else if (this.freeCamActive) {
+      const ch = Math.cos(this.freeCamPitch) * this.freeCamDist;
+      const cy = Math.sin(this.freeCamPitch) * this.freeCamDist;
+      this.sm.setCameraTarget(
+        {
+          x: this.freeCamTarget.x + Math.sin(this.freeCamYaw) * ch,
+          y: Math.max(4, this.freeCamTarget.y + cy),
+          z: this.freeCamTarget.z + Math.cos(this.freeCamYaw) * ch,
+        },
+        { x: this.freeCamTarget.x, y: this.freeCamTarget.y, z: this.freeCamTarget.z },
+        8.5
+      );
+      this.sm.setSunShadowFocus(this.freeCamTarget.x, this.freeCamTarget.z, Math.max(26, Math.min(68, this.freeCamDist * 0.72)));
     } else if (this.overviewMode) {
       const aspect = this.sm.width / Math.max(1, this.sm.height);
       const scale = aspect < 0.85 ? Math.min(1.65, 1.02 / aspect) : 1.0;
       this.sm.setCameraTarget(
-        { x: 0, y: 74 * scale, z: 58 * scale },
-        { x: 0, y: 0.5, z: 2.0 },
+        { x: 0, y: 86 * scale, z: 66 * scale + 6 },
+        { x: 0, y: 0.5, z: 4.5 },
         4.0
       );
-      this.sm.setSunShadowFocus(0, 0, 58);
+      this.sm.setSunShadowFocus(0, 4, 68);
     } else {
       this.sm.setCameraTarget(
-        { x: focusTarget.x * 0.86, y: 17.5, z: focusTarget.z * 0.86 + 16.0 },
+        { x: focusTarget.x * 0.88, y: 18.0, z: focusTarget.z * 0.88 + 16.5 },
         { x: focusTarget.x, y: 0.7, z: focusTarget.z },
         4.2
       );
-      this.sm.setSunShadowFocus(focusTarget.x, focusTarget.z, 26);
+      this.sm.setSunShadowFocus(focusTarget.x, focusTarget.z, 28);
     }
   }
 
