@@ -46,7 +46,7 @@ export const ITEMS = {
     icon: "🔫",
     needsTarget: false,
     maxRange: 4,
-    desc: "Dosah 4 políčka! Plošný zásah -10 HP všem soupeřům poblíž.",
+    desc: "Dosah 4 políčka! Plošný zásah -7 HP všem soupeřům poblíž.",
   },
   wrecking_ball: {
     id: "wrecking_ball",
@@ -55,7 +55,7 @@ export const ITEMS = {
     needsTarget: true,
     maxRange: null,
     splashRadius: 0,
-    desc: "Celá mapa! Obří koule zasáhne jen 1 vybraného soupeře (-14 HP a vyrazí klíče).",
+    desc: "Celá mapa! Obří koule zasáhne jen 1 vybraného soupeře (-10 HP a vyrazí klíče).",
   },
   rocket: {
     id: "rocket",
@@ -64,7 +64,7 @@ export const ITEMS = {
     needsTarget: true,
     maxRange: null,
     splashRadius: 2,
-    desc: "Celá mapa! Exploze zasáhne cíl i všechny soupeře do 2 políček (-14 HP).",
+    desc: "Celá mapa! Exploze zasáhne cíl i všechny soupeře do 2 políček (-10 HP).",
   },
   beehive: {
     id: "beehive",
@@ -73,7 +73,7 @@ export const ITEMS = {
     needsTarget: true,
     maxRange: 6,
     splashRadius: 2,
-    desc: "Dosah 6 pol.! Roj nakazí cíl i soupeře do 2 políček (-6 HP na 3 tahy).",
+    desc: "Dosah 6 pol.! Roj nakazí cíl i soupeře do 2 políček (-4 HP na 3 tahy).",
   },
   bomb_aoe: {
     id: "bomb_aoe",
@@ -81,7 +81,7 @@ export const ITEMS = {
     icon: "🌵",
     needsTarget: false,
     maxRange: null,
-    desc: "Celá mapa! Ubije -8 HP všem ostatním hráčům (vyrazí klíče).",
+    desc: "Celá mapa! Ubije -6 HP všem ostatním hráčům (vyrazí klíče).",
   },
   // Pohyb a kostky
   custom_dice: {
@@ -131,7 +131,7 @@ export const ITEMS = {
     name: "Mina / Past",
     icon: "🪤",
     maxRange: null,
-    desc: "Položí past na tvé políčko (-10 HP, vyrazí klíče a STOP).",
+    desc: "Položí past na tvé políčko (-7 HP, vyrazí klíče a STOP).",
   },
   magnet: {
     id: "magnet",
@@ -170,7 +170,7 @@ export const ITEMS = {
     icon: "⚡",
     needsTarget: false,
     maxRange: null,
-    desc: "Celá mapa! Automaticky zasáhne vedoucího hráče (-16 HP a vyrazí klíče)!",
+    desc: "Celá mapa! Automaticky zasáhne vedoucího hráče (-11 HP a vyrazí klíče)!",
   },
   ufo_abduct: {
     id: "ufo_abduct",
@@ -188,7 +188,7 @@ export const ITEMS = {
     needsTarget: true,
     maxRange: 5,
     splashRadius: 0,
-    desc: "Dosah 5 pol.! Zmrazí soupeře (-6 HP) a v dalším tahu hodí jen polovinu (1–4).",
+    desc: "Dosah 5 pol.! Zmrazí soupeře (-4 HP) a v dalším tahu hodí jen polovinu (1–4).",
   },
   banana: {
     id: "banana",
@@ -196,7 +196,7 @@ export const ITEMS = {
     icon: "🍌",
     needsTarget: false,
     maxRange: null,
-    desc: "Položí slupku na tvé políčko! Další soupeř uklouzne (-4 HP a odletí o 3 políčka zpět).",
+    desc: "Položí slupku na tvé políčko! Další soupeř uklouzne (-3 HP a odletí o 3 políčka zpět).",
   },
 };
 

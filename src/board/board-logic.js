@@ -230,8 +230,8 @@ export class BoardController {
       this._fx({ type: "heal", playerId: p.id });
     } else if (p.beeTurns > 0) {
       p.beeTurns -= 1;
-      this._setBanner(`🐝 Včelí úl štípe!`, `${p.name} dostává -6 HP (zbývá ${p.beeTurns} tahů).`, "danger");
-      this._dealDamage(p, 6, null);
+      this._setBanner(`🐝 Včelí úl štípe!`, `${p.name} dostává -4 HP (zbývá ${p.beeTurns} tahů).`, "danger");
+      this._dealDamage(p, 4, null);
       if (p.ko) {
         this._commit();
         setTimeout(() => { if (token === this._runToken) this._advanceTurn(); }, 1300);
@@ -595,7 +595,7 @@ export class BoardController {
       } else if (itemId === "mine") {
         this.state.mines[String(p.tileId)] = p.id;
         this._fx({ type: "mine_place", playerId: p.id, tileId: p.tileId });
-        this._setBanner(`${def.icon} ${p.name} položil past!`, "Kdo na políčko vstoupí, schytá -10 HP.", "danger");
+        this._setBanner(`${def.icon} ${p.name} položil past!`, "Kdo na políčko vstoupí, schytá -7 HP.", "danger");
       } else if (itemId === "shotgun") {
         const hitRivals = rivals.filter((o) => undirectedTileDist(p.tileId, o.tileId) <= (def.maxRange || 4));
         this._fx({ type: "shotgun", playerId: p.id, targetIds: hitRivals.map((o) => o.id) });
@@ -606,7 +606,7 @@ export class BoardController {
         const hit = [];
         let diedNames = [];
         for (const o of hitRivals) {
-          this._dealDamage(o, 10, p);
+          this._dealDamage(o, 7, p);
           hit.push(o.name);
           if (o.ko) diedNames.push(o.name);
         }
@@ -620,7 +620,7 @@ export class BoardController {
         } else {
           this._setBanner(
             `🔫 BROKOVNICE!`,
-            hit.length ? `Zasaženi: ${hit.join(", ")} (-10 HP, klíče na zem!)` : "Nikdo nebyl v dosahu 4 políček!",
+            hit.length ? `Zasaženi: ${hit.join(", ")} (-7 HP, klíče na zem!)` : "Nikdo nebyl v dosahu 4 políček!",
             hit.length ? "danger" : "normal"
           );
         }
@@ -631,9 +631,9 @@ export class BoardController {
         await sleep(780);
         if (token !== this._runToken) return;
         const diedBefore = target.ko;
-        const dealt = this._dealDamage(target, 14, p);
+        const dealt = this._dealDamage(target, 10, p);
         if (dealt && !target.ko && !diedBefore) {
-          this._setBanner(`⛓️ ZÁSAH KOULÍ!`, `${target.name} odhozen (-14 HP, zůstává na svém políčku)!`, "danger", 2200);
+          this._setBanner(`⛓️ ZÁSAH KOULÍ!`, `${target.name} odhozen (-10 HP, zůstává na svém políčku)!`, "danger", 2200);
         }
       } else if (itemId === "rocket" && target && target.id !== p.id) {
         const targets = this._getSplashTargets(p, target, def.splashRadius ?? 2);
@@ -645,13 +645,13 @@ export class BoardController {
         const killed = [];
         for (const t of targets) {
           const wasKo = t.ko;
-          this._dealDamage(t, 14, p);
+          this._dealDamage(t, 10, p);
           if (!wasKo && t.ko) killed.push(t.name);
         }
         if (killed.length > 1) {
           this._setBanner(`🪦 ${killed.join(", ")} na Hřbitov!`, `Exploze rakety poslala více soupeřů na Hřbitov!`, "danger", 2500);
         } else if (killed.length === 0) {
-          this._setBanner(`🚀 ZÁSAH RAKETOU!`, `Zasaženi: ${targets.map((t) => t.name).join(", ")} (-14 HP, klíče na zem)!`, "danger", 2200);
+          this._setBanner(`🚀 ZÁSAH RAKETOU!`, `Zasaženi: ${targets.map((t) => t.name).join(", ")} (-10 HP, klíče na zem)!`, "danger", 2200);
         }
       } else if (itemId === "beehive" && target && target.id !== p.id) {
         const targets = this._getSplashTargets(p, target, def.splashRadius ?? 2);
@@ -664,7 +664,7 @@ export class BoardController {
           t.beeTurns = 3;
           this._fx({ type: "popup", playerId: t.id, text: "🐝 ROJ NA 3 KOLA!", color: "#fde047" });
         }
-        this._setBanner(`🐝 VČELÍ ÚL!`, `${targets.map((t) => t.name).join(", ")} mají včelí roj na 3 kola (-6 HP/tah)!`, "danger");
+        this._setBanner(`🐝 VČELÍ ÚL!`, `${targets.map((t) => t.name).join(", ")} mají včelí roj na 3 kola (-4 HP/tah)!`, "danger");
       } else if (itemId === "bomb_aoe") {
         this._fx({ type: "cactus_bomb", playerId: p.id, targetIds: rivals.map((o) => o.id) });
         this._setBanner(`🌵 KAKTUSOVÁ BOMBA!`, `${p.name} odpaluje kaktusovou bombu!`, "danger");
@@ -674,13 +674,13 @@ export class BoardController {
         const diedNames = [];
         for (const other of rivals) {
           const wasKo = other.ko;
-          this._dealDamage(other, 8, p);
+          this._dealDamage(other, 6, p);
           if (!wasKo && other.ko) diedNames.push(other.name);
         }
         if (diedNames.length > 0) {
           this._setBanner(`🪦 ${diedNames.join(", ")} na Hřbitov!`, `Kaktusová bomba si vybrala oběť!`, "danger", 2400);
         } else {
-          this._setBanner(`🌵 KAKTUSOVÁ BOMBA!`, `Všichni soupeři dostali -8 HP!`, "danger");
+          this._setBanner(`🌵 KAKTUSOVÁ BOMBA!`, `Všichni soupeři dostali -6 HP!`, "danger");
         }
       } else if (itemId === "punch" && target && target.id !== p.id) {
         const targets = this._getSplashTargets(p, target, def.splashRadius ?? 1);
@@ -733,14 +733,14 @@ export class BoardController {
           this._setBanner(`🍆 CHAOTICKÝ LILEK!`, `Štěstí! ${p.name} získává +15 klíčů!`, "success");
         } else if (r < 0.5) {
           this._fx({ type: "explosion", playerId: p.id });
-          this._dealDamage(p, 8, null);
-          this._setBanner(`🍆 CHAOTICKÝ LILEK!`, `Výbuch do obličeje! ${p.name} dostává -8 HP.`, "danger");
+          this._dealDamage(p, 6, null);
+          this._setBanner(`🍆 CHAOTICKÝ LILEK!`, `Výbuch do obličeje! ${p.name} dostává -6 HP.`, "danger");
         } else if (r < 0.75) {
           this._fx({ type: "aoe" });
-          this._setBanner(`🍆 CHAOTICKÝ LILEK!`, `Všichni dostanou +6 klíčů a -4 HP!`);
+          this._setBanner(`🍆 CHAOTICKÝ LILEK!`, `Všichni dostanou +6 klíčů a -3 HP!`);
           for (const pl of Object.values(this.state.players)) {
             pl.keys += 6;
-            if (!pl.ko) this._dealDamage(pl, 4, null);
+            if (!pl.ko) this._dealDamage(pl, 3, null);
           }
         } else {
           p.hp = MAX_HP;
@@ -761,13 +761,13 @@ export class BoardController {
           const killed = [];
           for (const l of leaders) {
             const wasKo = l.ko;
-            this._dealDamage(l, 16, p);
+            this._dealDamage(l, 11, p);
             if (!wasKo && l.ko) killed.push(l.name);
           }
           if (killed.length > 1) {
             this._setBanner(`🪦 ${killed.join(", ")} na Hřbitov!`, `Blesk z nebe zničil vedoucí hráče!`, "danger", 2500);
           } else if (killed.length === 0) {
-            this._setBanner(`⚡ ZÁSAH BLESKEM!`, `${leaders.map((l) => l.name).join(", ")} dostali -16 HP!`, "danger", 2200);
+            this._setBanner(`⚡ ZÁSAH BLESKEM!`, `${leaders.map((l) => l.name).join(", ")} dostali -11 HP!`, "danger", 2200);
           }
         } else {
           this._setBanner(`⚡ BLESK Z NEBE!`, `Nikdo není naživu k zasažení!`);
@@ -802,11 +802,11 @@ export class BoardController {
         this._commit();
         await sleep(540);
         if (token !== this._runToken) return;
-        const dealt = this._dealDamage(target, 6, p);
+        const dealt = this._dealDamage(target, 4, p);
         if (dealt && !target.ko) {
           target.frozen = true;
           this._fx({ type: "popup", playerId: target.id, text: "❄️ ZMRZLÝ! (1–4)", color: "#67e8f9" });
-          this._setBanner(`❄️ ZMRZNUTÍ!`, `${target.name} zmrzl (-6 HP, další hod jen 1–4)!`, "danger", 2200);
+          this._setBanner(`❄️ ZMRZNUTÍ!`, `${target.name} zmrzl (-4 HP, další hod jen 1–4)!`, "danger", 2200);
         }
       } else if (itemId === "banana") {
         this.state.bananas[String(p.tileId)] = p.id;
@@ -895,9 +895,9 @@ export class BoardController {
       delete this.state.mines[String(p.tileId)];
       const attacker = this.state.players[mineOwner] || null;
       this._fx({ type: "explosion", playerId: p.id });
-      this._dealDamage(p, 10, attacker);
+      this._dealDamage(p, 7, attacker);
       if (!p.ko) {
-        this._setBanner(`🪤 PAST!`, `${p.name} šlápl na minu hráče ${attacker?.name || "soupeře"} (-10 HP)`, "danger");
+        this._setBanner(`🪤 PAST!`, `${p.name} šlápl na minu hráče ${attacker?.name || "soupeře"} (-7 HP)`, "danger");
       }
       this.state.stepsLeft = 0;
       this._commit();
@@ -913,11 +913,11 @@ export class BoardController {
       let backTile = p.tileId;
       for (let b = 0; b < 3; b++) backTile = findTileBefore(backTile);
       this._fx({ type: "banana_slip", playerId: p.id });
-      this._dealDamage(p, 4, attacker);
+      this._dealDamage(p, 3, attacker);
       if (!p.ko) {
         p.tileId = backTile;
         this._collectDroppedKeysIfAny(p);
-        this._setBanner(`🍌 UKLOUZNUTÍ!`, `${p.name} uklouzl na slupce (-4 HP a -3 políčka zpět)!`, "danger", 2200);
+        this._setBanner(`🍌 UKLOUZNUTÍ!`, `${p.name} uklouzl na slupce (-3 HP a -3 políčka zpět)!`, "danger", 2200);
       }
       this.state.stepsLeft = 0;
       this._commit();

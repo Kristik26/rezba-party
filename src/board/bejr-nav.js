@@ -16,7 +16,7 @@ export const BEJR_CONFIG = {
   stepUnit: 3.2,      // roll 2..5 -> 6.4..16.0 jednotek pohybu za kolo
   attackRange: 2.5,   // dosah zásahu palicí
   stopOffset: 1.65,   // zastaví těsně před cílem kvůli švihu
-  damage: 14,         // HP při úderu
+  damage: 10,         // HP při úderu
   runSpeed: 5.2,      // pomalejší, těžkopádnější běh po terénu (jednotek/s)
   gridCell: 1.5,
 };
