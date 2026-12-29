@@ -6,7 +6,7 @@ Funguje **bez build kroku** (čisté ES moduly + přibalený Three.js r170 + pro
 
 ## Co hra obsahuje
 - **Lobby pro 2–8 hráčů + 8 vlastních postaviček + READY brána + Volba cíle**:
-  - 8 stylizovaných postav (*Drdol, Ofina, Kšilt+Brýle, Mikina, Váleček, Důstojník, Puntíky, Plnovous*) s 3D modely i 2D SVG portréty.
+  - 8 stylizovaných postav (*Klárka, Kika, Lukáš, Dominik, Tomáš, Kristián, Kika, Jirka*) s 3D modely i 2D SVG portréty.
   - V režimu *🏝️ Mapa + Minihry* se volí buď **počet kol (10 / 15 / 20)**, nebo **cíl pohárů (2 / 3 / 5 / 7 🏆)** + zap/vyp falešných **👹 Mimic truhel**.
   - V režimu *🏆 Turnaj miniher* lze hrát náhodný mix všech 29 miniher nebo trénovat libovolnou vybranou minihru.
   - Hru lze spustit až ve chvíli, kdy všichni hráči kliknou **✅ JSEM READY** (boti jsou připraveni automaticky).
@@ -18,12 +18,12 @@ Funguje **bez build kroku** (čisté ES moduly + přibalený Three.js r170 + pro
   - **Barevné klíče & 🪦 3D Hřbitov**: při zásahu vypadnou z oběti klíče v její barvě přímo na políčko (při smrti `0 HP` vypadne min. `8 🔑` nebo `50 %` klíčů, duše odletí na samostatný **Hřbitov** mimo hlavní cestu a příští tah hráč pokračuje přímo odtamtud s plnými `30 HP`).
 - **20 unikátních předmětů s vlastními 3D animacemi (max. 1 za tah, rozdělené do 4 sílových úrovní)**:
   - *Útočné:* 🥊 Boxerská rukavice (smrtící -30 HP, plošně), 🔫 Brokovnice, ⛓️ Bourací koule (jen 1 cíl), 🚀 Naváděná raketa (plošně), 🐝 Včelí úl (plošně), 🌵 Kaktusová bomba, ⚡ Blesk z nebe (na lídra).
-  - *Pohyb, sabotáže & pasti:* 🎯 Speciální kostka, 🎲 Dvojitá kostka, 🎰 Trojitá kostka, 🌀 Výměna pozic, ✨ Teleport k truhle, 🛸 Únos UFO, ❄️ Mrazivý paprsek, 🪤 Mina, 🍌 Banánová slupka, 🧲 Magnet na klíče.
+  - *Pohyb, sabotáže & pasti:* 🎯 Speciální kostka, 🎲 Dvojitá kostka, 🎰 Trojitá kostka, 🌀 Výměna pozic, ✨ Teleport k truhle, 🛸 Únos UFO, ❄️ Mrazivý paprsek, 🪤 Mina, 🍌 Banánová slupka, 🧲 Magnet na klíče (plošně ve směru na 2 pol., 35 % klíčů).
   - *Obrana & chaos:* 🩹 Lékárnička (dostupná na všech úrovních odměn), 🛡️ Štít, 🍆 Chaotický lilek.
 - **29 unikátních miniher s 3rd-person kamerami, ochromením proti spamování, diváky a adaptivní hudbou**:
   - **Sada 1–10:** 1. Horká bomba (`2:00`), 2. Ledové sumo, 3. Propadající se dlaždice (4 patra, `2:30`), 4. Zloději mincí, 5. Laserová ruleta, 6. Král kopečku, 7. Minové pole paměti, 8. Červená, zelená... BUM! (96 m maraton, `2:00`), 9. Přeplněný bunkr (7 vln, `2:00`), 10. Raketové prsty.
   - **Sada 11–20:** 11. Neonové stopy, 12. Odrazová vybíjená, 13. Útěk před drtičem (`1:30`), 14. Lov ve tmě, 15. Krádež koruny, 16. Meteorický déšť, 17. Malířský chaos, 18. Řetězový mlýn, 19. Střelnice chaosu *(bez joysticku)*, 20. Zlatý zásek *(bez joysticku)*.
-  - **3-minutové strategické maratony (3):** Zlatý labyrint (`3:00`), Dobývání věží (`3:00`), Pevnost přežití (`3:00`).
+  - **Dlouhé strategické / survival minihry (3):** Zlatý labyrint (`3:00`), Dobývání věží (`3:00`, cíl `100 b.`), Pevnost přežití (`1:00`).
   - **Bonusové navíc (6):** Bombová aréna, Zlatý déšť, Divoký výstřel, Past nebo poklad, Barevný chaos, Dělová palba.
 
 ---

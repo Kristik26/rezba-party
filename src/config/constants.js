@@ -8,14 +8,14 @@ export const MAX_INVENTORY = 6;
 export const MINIGAME_REWARDS = [12, 8, 5, 3, 2, 2, 1, 1];
 
 export const AVATARS = [
-  { id: "olive_bun", name: "Drdol", emoji: "👓", color: 0x22c55e, hex: "#22c55e" },
-  { id: "bangs_glasses", name: "Ofina", emoji: "🎀", color: 0xec4899, hex: "#ec4899" },
-  { id: "cap_glasses", name: "Kšilt+Brýle", emoji: "🧢", color: 0xef4444, hex: "#ef4444" },
-  { id: "grey_hoodie", name: "Mikina", emoji: "🧥", color: 0x3b82f6, hex: "#3b82f6" },
-  { id: "cap_baker", name: "Váleček", emoji: "🥖", color: 0xf97316, hex: "#f97316" },
-  { id: "officer", name: "Důstojník", emoji: "🎖️", color: 0x14b8a6, hex: "#14b8a6" },
-  { id: "blonde_dots", name: "Puntíky", emoji: "💙", color: 0xa855f7, hex: "#a855f7" },
-  { id: "beard_yellow", name: "Plnovous", emoji: "🧔", color: 0xeab308, hex: "#eab308" },
+  { id: "olive_bun", name: "Klárka", emoji: "👓", color: 0x22c55e, hex: "#22c55e" },
+  { id: "bangs_glasses", name: "Kika", emoji: "🎀", color: 0xec4899, hex: "#ec4899" },
+  { id: "cap_glasses", name: "Lukáš", emoji: "🧢", color: 0xef4444, hex: "#ef4444" },
+  { id: "grey_hoodie", name: "Dominik", emoji: "🧥", color: 0x3b82f6, hex: "#3b82f6" },
+  { id: "cap_baker", name: "Tomáš", emoji: "🥖", color: 0xf97316, hex: "#f97316" },
+  { id: "officer", name: "Kristián", emoji: "🎖️", color: 0x14b8a6, hex: "#14b8a6" },
+  { id: "blonde_dots", name: "Kika", emoji: "💙", color: 0xa855f7, hex: "#a855f7" },
+  { id: "beard_yellow", name: "Jirka", emoji: "🧔", color: 0xeab308, hex: "#eab308" },
 ];
 
 export const BOT_NAMES = [
