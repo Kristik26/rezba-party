@@ -5,11 +5,11 @@ import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
- * Minihra 29: Pevnost přežití (3:00 zombie hordy + Boss Golemové)
+ * Minihra 29: Pevnost přežití (1:00 zombie hordy + Boss Golemové)
  * - Kruhové hřbitovní nádvoří (R = 13.8) se 4 kamennými barikádami
  * - Každý hráč má 5 HP; ze 4 bran přichází rostoucí vlny zombií
  * - RÁZOVÁ VLNA (action): ničí zombie (+2 b., Boss +10 b. a upustí lékárničku +1 HP) a odstrkuje soupeře
- * - Výhra: poslední přeživší nebo nejvyšší skóre po 3:00
+ * - Výhra: poslední přeživší nebo nejvyšší skóre po 1:00
  */
 export function createZombieSiege(ctx) {
   const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
@@ -175,23 +175,23 @@ export function createZombieSiege(ctx) {
 
   let elapsed = 0;
   let spawnTimer = 0.6;
-  let nextBossAt = 30;
+  let nextBossAt = 18;
 
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
       gateMat.opacity = 0.4 + Math.sin(elapsed * 5) * 0.2;
-      const wave = 1 + Math.floor(elapsed / 25);
+      const wave = 1 + Math.floor(elapsed / 15);
 
       if (isHost) {
         spawnTimer -= dt;
         if (spawnTimer <= 0) {
           spawnZombie(wave, false);
-          spawnTimer = Math.max(0.75, 2.3 - wave * 0.22);
+          spawnTimer = Math.max(0.65, 1.95 - wave * 0.25);
         }
         if (elapsed >= nextBossAt) {
           spawnZombie(wave, true);
-          nextBossAt += 30;
+          nextBossAt += 20;
           particles.spawnBurst({ x: 0, y: 2.5, z: -ARENA_R + 1 }, [0xef4444, 0xfacc15], 20, 8, 1.1);
           spawnShockwave?.({ x: 0, y: 0.15, z: -ARENA_R + 1.2 }, { color: 0xef4444, maxR: 5.0, duration: 0.48 });
           spawnPopup?.({ x: 0, y: 2.8, z: -ARENA_R + 1.2 }, "👹 BOSS GOLEM!", "#fca5a5", 1.3);

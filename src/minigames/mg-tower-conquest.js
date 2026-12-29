@@ -11,7 +11,7 @@ import { sfx } from "../audio/sfx.js";
  *   středová Citadela (+2 b./s) + 4 vnější věže (+1 b./s)
  * - Obsazení trvá 1,8 s; poslední minutu běží OVERDRIVE 2× BODY!
  * - Každých 30 s se objeví Power Orb (rychlost + štít na 8 s)
- * - Výhra: první na 200 b. nebo nejvíce bodů po 3:00
+ * - Výhra: první na 100 b. nebo nejvíce bodů po 3:00
  */
 export function createTowerConquest(ctx) {
   const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
@@ -19,7 +19,7 @@ export function createTowerConquest(ctx) {
   root.add(createSkyDome("sunset"));
 
   const ISLAND_R = 16.2;
-  const TARGET_SCORE = 200;
+  const TARGET_SCORE = 100;
 
   // Velký kruhový ostrov pevnosti
   const island = new THREE.Mesh(

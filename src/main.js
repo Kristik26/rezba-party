@@ -77,6 +77,8 @@ class RezbaPartyApp {
         else if (cmd === "reset") this.boardScene.resetCameraToActive();
       },
       onLeaveMatch: () => this.confirmLeaveMatch(),
+      onStartAim: (cfg) => this.boardScene.setAimArrows(cfg),
+      onClearAim: () => this.boardScene.clearAimArrows(),
     });
     this.boardScene.onCameraModeChange = ({ freeCam, overview }) => {
       this.boardHUD.setCameraMode({ freeCam, overview });
@@ -84,6 +86,10 @@ class RezbaPartyApp {
     };
     this.boardScene.onChooseBranch = (nextTileId) => {
       this.transport?.pushAction({ type: "choose_branch", nextTileId });
+    };
+    this.boardScene.onChooseAimDirection = ({ itemId, dirTileId }) => {
+      this.boardHUD.clearAim();
+      this.transport?.pushAction({ type: "use_item", itemId, dirTileId });
     };
 
     this.resultsUI = new ResultsUI({

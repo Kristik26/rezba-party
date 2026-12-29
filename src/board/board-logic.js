@@ -14,7 +14,17 @@ import {
   getAvatar,
   uid,
 } from "../config/constants.js";
-import { BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, findTileBefore, getTile, shortestDistTo, undirectedTileDist } from "./board-map.js";
+import {
+  BOARD_TILES,
+  CHEST_SPOTS,
+  GRAVEYARD_TILE_ID,
+  findTileBefore,
+  getDirectionalTiles,
+  getMagnetDirections,
+  getTile,
+  shortestDistTo,
+  undirectedTileDist,
+} from "./board-map.js";
 import { BEJR_CONFIG, findBejrPath, getTerrainHeight, pickBejrSpawn, trimPathForBejrTurn } from "./bejr-nav.js";
 import { bejrVoice, getBejrClipDurationMs } from "../audio/bejr-voice.js";
 
@@ -464,8 +474,26 @@ export class BoardController {
         const close = rivals.find((o) => undirectedTileDist(p.tileId, o.tileId) <= ITEMS.beehive.maxRange);
         if (close) await this.handleAction({ type: "use_item", playerId: p.id, itemId: "beehive", targetId: close.id });
       } else if (p.items.includes("magnet")) {
-        const close = rivals.find((o) => undirectedTileDist(p.tileId, o.tileId) <= ITEMS.magnet.maxRange);
-        if (close) await this.handleAction({ type: "use_item", playerId: p.id, itemId: "magnet", targetId: close.id });
+        const range = ITEMS.magnet.maxRange || 2;
+        const pct = ITEMS.magnet.stealPct || 0.35;
+        const dirs = getMagnetDirections(p.tileId, range);
+        let bestDir = null;
+        let bestTotal = 0;
+        for (const d of dirs) {
+          let total = 0;
+          for (const o of rivals) {
+            if (o.keys > 0 && d.tileIds.includes(o.tileId)) {
+              total += Math.min(o.keys, Math.max(1, Math.round(o.keys * pct)));
+            }
+          }
+          if (total > bestTotal) {
+            bestTotal = total;
+            bestDir = d;
+          }
+        }
+        if (bestDir && bestTotal > 0) {
+          await this.handleAction({ type: "use_item", playerId: p.id, itemId: "magnet", dirTileId: bestDir.dirTileId });
+        }
       } else if (p.items.includes("triple_dice")) {
         await this.handleAction({ type: "use_item", playerId: p.id, itemId: "triple_dice" });
         return;
@@ -509,7 +537,7 @@ export class BoardController {
     if (action.type === "roll" && this.state.phase === "pre_roll") {
       await this._executeRoll(p, 1);
     } else if (action.type === "use_item" && this.state.phase === "pre_roll" && this.state.itemsUsedThisTurn < 1) {
-      await this._executeItem(p, action.itemId, action.targetId, action.diceChoice);
+      await this._executeItem(p, action.itemId, action.targetId, action.diceChoice, action.dirTileId);
     } else if (action.type === "choose_branch" && this.state.phase === "branch_choice") {
       await this._continueMove(p, Number(action.nextTileId));
     } else if (action.type === "chest_decision" && this.state.phase === "chest_prompt") {
@@ -521,7 +549,7 @@ export class BoardController {
     }
   }
 
-  async _executeItem(p, itemId, targetId, diceChoice) {
+  async _executeItem(p, itemId, targetId, diceChoice, dirTileId) {
     if (this.busy) return;
     const idx = p.items.indexOf(itemId);
     const def = ITEMS[itemId];
@@ -706,18 +734,52 @@ export class BoardController {
         } else if (killed.length === 0) {
           this._setBanner(`${def.icon} RUKAVICE!`, `Úder byl zablokován štítem!`, "success");
         }
-      } else if (itemId === "magnet" && target && target.id !== p.id) {
-        this._fx({ type: "magnet", fromId: p.id, toId: target.id });
-        this._setBanner(`${def.icon} MAGNET!`, `${p.name} přitahuje klíče od ${target.name}...`);
+      } else if (itemId === "magnet") {
+        const range = def.maxRange || 2;
+        const pct = def.stealPct || 0.35;
+        const dirs = getMagnetDirections(p.tileId, range);
+        const chosenDir = dirs.find((d) => d.dirTileId === Number(dirTileId)) || dirs[0];
+        const chosenDirId = chosenDir ? chosenDir.dirTileId : p.tileId;
+        const dirTiles = chosenDir ? chosenDir.tileIds : getDirectionalTiles(p.tileId, chosenDirId, range);
+        const victims = rivals.filter((o) => dirTiles.includes(o.tileId));
+
+        this._fx({
+          type: "magnet",
+          fromId: p.id,
+          dirTileId: chosenDirId,
+          tileIds: dirTiles,
+          targetIds: victims.map((v) => v.id),
+        });
+        this._setBanner(`${def.icon} MAGNET!`, `${p.name} vysává klíče ve zvoleném směru (dosah ${range} pol.)...`);
         this._commit();
-        await sleep(520);
+        await sleep(580);
         if (token !== this._runToken) return;
-        const steal = Math.min(target.keys, 6);
-        target.keys -= steal;
-        p.keys += steal;
-        this._fx({ type: "popup", playerId: p.id, text: `+${steal} 🔑`, color: "#fde047" });
-        this._fx({ type: "popup", playerId: target.id, text: `-${steal} 🔑`, color: "#fca5a5" });
-        this._setBanner(`${def.icon} MAGNET!`, `${p.name} vykradl ${steal} 🔑 hráči ${target.name}!`);
+
+        let totalStolen = 0;
+        const hits = [];
+        for (const v of victims) {
+          const steal = v.keys > 0 ? Math.min(v.keys, Math.max(1, Math.round(v.keys * pct))) : 0;
+          if (steal > 0) {
+            v.keys -= steal;
+            totalStolen += steal;
+            hits.push(`${v.name} -${steal}`);
+            this._fx({ type: "popup", playerId: v.id, text: `-${steal} 🔑`, color: "#fca5a5" });
+          }
+        }
+        if (totalStolen > 0) {
+          p.keys += totalStolen;
+          this._fx({ type: "popup", playerId: p.id, text: `+${totalStolen} 🔑`, color: "#fde047" });
+          this._setBanner(
+            `${def.icon} MAGNET (+${totalStolen} 🔑)!`,
+            `${p.name} vysál 35 % klíčů: ${hits.join(", ")}!`,
+            "success",
+            2400
+          );
+        } else if (victims.length > 0) {
+          this._setBanner(`${def.icon} MAGNET!`, `Soupeři v dosahu neměli žádné klíče!`);
+        } else {
+          this._setBanner(`${def.icon} MAGNET!`, `V zvoleném směru (2 pol.) nebyl žádný soupeř!`);
+        }
       } else if (itemId === "swap" && target && target.id !== p.id) {
         const tmp = p.tileId;
         p.tileId = target.tileId;

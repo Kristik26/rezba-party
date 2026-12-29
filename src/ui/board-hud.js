@@ -12,17 +12,20 @@ function hpToneClass(hp) {
 }
 
 export class BoardHUD {
-  constructor({ container, modalLayer, onAction, onToggleOverview, onCameraAction, onLeaveMatch }) {
+  constructor({ container, modalLayer, onAction, onToggleOverview, onCameraAction, onLeaveMatch, onStartAim, onClearAim }) {
     this.el = container;
     this.modalLayer = modalLayer;
     this.onAction = onAction;
     this.onToggleOverview = onToggleOverview;
     this.onCameraAction = onCameraAction;
     this.onLeaveMatch = onLeaveMatch;
+    this.onStartAim = onStartAim;
+    this.onClearAim = onClearAim;
     this.overview = false;
     this.freeCam = false;
     this.lbCollapsed = typeof window !== "undefined" && window.innerHeight <= 520;
     this.menuOpen = false;
+    this.aimingItem = null;
     this._lastState = null;
     this._lastMyId = null;
     this._lastStateKey = "";
@@ -46,9 +49,19 @@ export class BoardHUD {
     this.el.classList.remove("hidden");
   }
 
+  clearAim() {
+    if (!this.aimingItem) return;
+    this.aimingItem = null;
+    this.onClearAim?.();
+    this._lastStateKey = "";
+    if (this._lastState) this.render(this._lastState, this._lastMyId);
+  }
+
   hide() {
     this.el.classList.add("hidden");
     this.menuOpen = false;
+    this.aimingItem = null;
+    this.onClearAim?.();
     this._lastStateKey = "";
   }
 
@@ -59,6 +72,11 @@ export class BoardHUD {
     const active = state.players[state.activePlayerId];
     const isMyTurn = state.activePlayerId === myId && active && !active.isBot;
     const me = state.players[myId];
+
+    if (this.aimingItem && (!isMyTurn || state.phase !== "pre_roll" || (state.itemsUsedThisTurn || 0) >= 1)) {
+      this.aimingItem = null;
+      this.onClearAim?.();
+    }
 
     const key = JSON.stringify({
       r: state.round,
@@ -75,6 +93,7 @@ export class BoardHUD {
       fc: this.freeCam,
       lc: this.lbCollapsed,
       mo: this.menuOpen,
+      aim: this.aimingItem || "",
       fb: Boolean(state.fastBots),
       bj: state.bejr ? `${state.bejr.active ? 1 : 0}:${state.bejr.state}:${state.bejr.roll || ""}:${state.bejr.targetId || ""}` : "",
       m: sfx.isMuted(),
@@ -150,6 +169,14 @@ export class BoardHUD {
           ${!myRolled
             ? `<button id="btn-order-roll" class="btn btn-gold btn-block" type="button">🎲 HODIT O POŘADÍ</button>`
             : `<div class="hint-line">Čekám na ostatní hráče...</div>`}
+        </div>
+      `;
+    } else if (isMyTurn && state.phase === "pre_roll" && this.aimingItem) {
+      const aimDef = ITEMS[this.aimingItem];
+      bottomHtml = `
+        <div class="turn-banner-chip magnet-aim-chip">${aimDef?.icon || "🧲"} Zvol směr magnetu na mapě (dosah ${aimDef?.maxRange || 2} pol. • 35 % klíčů)</div>
+        <div class="board-actions" style="max-width:220px;">
+          <button id="btn-aim-cancel" class="btn btn-ghost" type="button">✕ Zrušit</button>
         </div>
       `;
     } else if (isMyTurn && state.phase === "pre_roll") {
@@ -396,6 +423,10 @@ export class BoardHUD {
       sfx.playExplosion();
       this.onAction({ type: "cannon_decision", use: true });
     });
+    this.el.querySelector("#btn-aim-cancel")?.addEventListener("click", () => {
+      sfx.playClick();
+      this.clearAim();
+    });
     this.el.querySelector("#btn-cannon-skip")?.addEventListener("click", () => {
       sfx.playClick();
       this.onAction({ type: "cannon_decision", use: false });
@@ -407,6 +438,19 @@ export class BoardHUD {
     if (!def) return;
     if (def.needsTarget) {
       this._openTargetModal(state, myId, itemId);
+    } else if (def.needsDirection) {
+      this.modalLayer.classList.add("hidden");
+      this.modalLayer.innerHTML = "";
+      this.aimingItem = itemId;
+      this.onStartAim?.({
+        itemId,
+        playerId: myId,
+        tileId: state.players[myId]?.tileId,
+        range: def.maxRange || 2,
+        state,
+      });
+      this._lastStateKey = "";
+      this.render(state, myId);
     } else if (def.needsDiceChoice) {
       this._openDiceChoiceModal(itemId);
     } else {

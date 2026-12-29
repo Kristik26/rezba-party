@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getOffsetOnTile, getTile } from "./board-map.js";
+import { BOARD_ISLANDS, BOARD_LANDMARKS, BOARD_TILES, CHEST_SPOTS, GRAVEYARD_TILE_ID, TILE_TYPES, getMagnetDirections, getOffsetOnTile, getTile } from "./board-map.js";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, getTileEmblemTexture, createSkyDome, createCloudCluster } from "../engine/textures.js";
 import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
@@ -833,6 +833,11 @@ export class BoardScene {
     this.branchArrows = [];
     this._branchKey = "";
     this.onChooseBranch = null;
+    // Interaktivní míření směrových předmětů (Magnet)
+    this.aimArrows = [];
+    this.aimTileHighlights = [];
+    this._aimConfig = null;
+    this.onChooseAimDirection = null;
     this.myId = null;
 
     this._buildEnvironment();
@@ -1873,6 +1878,9 @@ export class BoardScene {
 
     this._syncBejr(state.bejr);
     this._syncBranchArrows(state, this.myId);
+    if (this._aimConfig && (state.phase !== "pre_roll" || state.activePlayerId !== this._aimConfig.playerId)) {
+      this.clearAimArrows();
+    }
 
     if (state.lastFx && state.lastFx.id !== this._lastFxId) {
       this._lastFxId = state.lastFx.id;
@@ -1962,6 +1970,105 @@ export class BoardScene {
 
       this.branchArrows.push({ nextTileId: nid, curTile, nt, ux, uz, mesh3D, btnEl, rotEl });
     });
+  }
+
+  clearAimArrows() {
+    for (const aa of this.aimArrows) {
+      if (aa.mesh3D) {
+        this.root.remove(aa.mesh3D);
+        disposeFxObject(aa.mesh3D);
+      }
+      aa.btnEl?.remove();
+    }
+    this.aimArrows = [];
+    for (const hl of this.aimTileHighlights) {
+      this.root.remove(hl.mesh);
+      disposeFxObject(hl.mesh);
+    }
+    this.aimTileHighlights = [];
+    this._aimConfig = null;
+  }
+
+  setAimArrows({ itemId, playerId, tileId, range = 2, state }) {
+    this.clearAimArrows();
+    const curTile = getTile(tileId);
+    if (!curTile || !state?.players) return;
+
+    if (this.freeCamActive && this._camPointers.size === 0) {
+      this.resetCameraToActive();
+    }
+
+    const dirs = getMagnetDirections(tileId, range);
+    if (dirs.length === 0) return;
+
+    this._aimConfig = { itemId, playerId, tileId, range };
+    const rivals = Object.values(state.players).filter((o) => o && !o.ko && o.id !== playerId);
+    const highlightedTiles = new Set();
+
+    for (const dir of dirs) {
+      const nt = getTile(dir.dirTileId);
+      const dx = nt.x - curTile.x;
+      const dz = nt.z - curTile.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const hits = rivals.filter((o) => dir.tileIds.includes(o.tileId));
+      const hitCount = hits.length;
+      const colorHex = hitCount > 0 ? 0xfacc15 : 0xf43f5e;
+
+      const mesh3D = createBranchArrow3D(colorHex);
+      mesh3D.rotation.y = Math.atan2(ux, uz);
+      mesh3D.position.set(curTile.x + ux * 2.2, Math.max(curTile.y, nt.y) + 0.65, curTile.z + uz * 2.2);
+      this.root.add(mesh3D);
+
+      for (const tid of dir.tileIds) {
+        if (highlightedTiles.has(tid)) continue;
+        highlightedTiles.add(tid);
+        const ht = getTile(tid);
+        const hasRivalOnTile = rivals.some((o) => o.tileId === tid);
+        const ringColor = hasRivalOnTile ? 0xfacc15 : 0xf43f5e;
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: ringColor,
+          transparent: true,
+          opacity: hasRivalOnTile ? 0.85 : 0.6,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.32, 24), ringMat);
+        ringMesh.rotation.x = -Math.PI / 2;
+        ringMesh.position.set(ht.x, ht.y + 0.24, ht.z);
+        this.root.add(ringMesh);
+        this.aimTileHighlights.push({ mesh: ringMesh, mat: ringMat, baseOpacity: hasRivalOnTile ? 0.85 : 0.6 });
+      }
+
+      const btnEl = document.createElement("button");
+      btnEl.type = "button";
+      btnEl.className = `world-branch-arrow magnet-dir${hitCount > 0 ? " has-targets" : ""}`;
+      btnEl.title = hitCount > 0 ? `Vysát klíče (${hitCount} soupeř)` : "Vysát klíče tímto směrem";
+      btnEl.setAttribute("aria-label", hitCount > 0 ? `Směr magnetu (${hitCount} cílů)` : "Směr magnetu");
+      btnEl.innerHTML = `
+        <span class="wba-rot">
+          <svg viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+            <path d="M10 24 H34 V12 L56 32 L34 52 V40 H10 Z" fill="currentColor" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        ${hitCount > 0 ? `<span class="wba-badge">👥${hitCount}</span>` : ""}
+      `;
+      const rotEl = btnEl.querySelector(".wba-rot");
+      btnEl.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+      });
+      btnEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        sfx.playClick();
+        const chosenDirId = dir.dirTileId;
+        this.clearAimArrows();
+        this.onChooseAimDirection?.({ itemId, dirTileId: chosenDirId });
+      });
+      this.overlayEl.appendChild(btnEl);
+
+      this.aimArrows.push({ dirTileId: dir.dirTileId, curTile, nt, ux, uz, mesh3D, btnEl, rotEl });
+    }
   }
 
   _syncBejr(b) {
@@ -2256,27 +2363,58 @@ export class BoardScene {
           dur: 0.62,
         });
       }
-    } else if (fx.type === "magnet" && fx.fromId && fx.toId) {
+    } else if (fx.type === "magnet" && fx.fromId) {
       const from = this.pawns.get(fx.fromId);
-      const to = this.pawns.get(fx.toId);
-      if (from && to) {
-        const mid = from.pos.clone().lerp(to.pos, 0.5).add(new THREE.Vector3(0, 2.8, 0));
+      if (from) {
+        let dirVec = new THREE.Vector3(0, 0, 1);
+        let focusPt = from.pos.clone();
+        const pullStarts = [];
+
+        if (fx.dirTileId !== undefined && fx.dirTileId !== null) {
+          const dtTile = getTile(Number(fx.dirTileId));
+          dirVec.set(dtTile.x - from.pos.x, 0, dtTile.z - from.pos.z);
+          if (dirVec.lengthSq() > 0.001) dirVec.normalize();
+          focusPt = from.pos.clone().addScaledVector(dirVec, 3.0);
+        } else if (fx.toId) {
+          const to = this.pawns.get(fx.toId);
+          if (to) {
+            dirVec.set(to.pos.x - from.pos.x, 0, to.pos.z - from.pos.z);
+            if (dirVec.lengthSq() > 0.001) dirVec.normalize();
+            focusPt = from.pos.clone().lerp(to.pos, 0.5);
+            pullStarts.push(to.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+          }
+        }
+
+        if (Array.isArray(fx.targetIds) && fx.targetIds.length > 0) {
+          for (const tid of fx.targetIds) {
+            const tp = this.pawns.get(tid);
+            if (tp) pullStarts.push(tp.pos.clone().add(new THREE.Vector3(0, 1.2, 0)));
+          }
+        } else if (pullStarts.length === 0 && Array.isArray(fx.tileIds) && fx.tileIds.length > 0) {
+          const farTile = getTile(Number(fx.tileIds[fx.tileIds.length - 1]));
+          pullStarts.push(new THREE.Vector3(farTile.x, farTile.y + 1.2, farTile.z));
+        }
+
+        const magPos = from.pos.clone().addScaledVector(dirVec, 2.2).add(new THREE.Vector3(0, 2.5, 0));
         const mag = createMagnetMesh();
-        mag.position.copy(mid);
+        mag.position.copy(magPos);
+        mag.rotation.y = Math.atan2(dirVec.x, dirVec.z);
         this.root.add(mag);
-        this.focusCameraOn(mid.x, mid.y - 1.2, mid.z, 1.45);
+        this.focusCameraOn(focusPt.x, focusPt.y + 1.0, focusPt.z, 1.45);
         this.fxQueue.push({
           mesh: mag,
           type: "magnet_pull",
-          start: to.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
+          starts: pullStarts,
           end: from.pos.clone().add(new THREE.Vector3(0, 1.2, 0)),
-          mid,
+          mid: magPos,
           sparkT: 0,
           t: 0,
           dur: 0.62,
           onDone: () => {
-            this.particles.spawnBurst(from.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), [0xfacc15, 0xfef08a], 18, 7, 1.0);
-            sfx.playCoin();
+            if (pullStarts.length > 0) {
+              this.particles.spawnBurst(from.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), [0xfacc15, 0xfef08a], 22, 8, 1.05);
+              sfx.playCoin();
+            }
           },
         });
       }
@@ -2782,13 +2920,15 @@ export class BoardScene {
         }
       } else if (f.type === "magnet_pull") {
         f.mesh.position.set(f.mid.x, f.mid.y + Math.sin(p * Math.PI * 3) * 0.25, f.mid.z);
-        f.mesh.rotation.y += dt * 6;
+        f.mesh.rotation.y += dt * 4.5;
         f.sparkT -= dt;
-        if (f.sparkT <= 0) {
-          f.sparkT = 0.12;
-          const sp = f.start.clone().lerp(f.end, p);
-          sp.y += Math.sin(p * Math.PI) * 1.4;
-          this.particles.spawnBurst(sp, [0xfacc15, 0xfef08a], 3, 2.5, 0.55);
+        if (f.sparkT <= 0 && Array.isArray(f.starts) && f.starts.length > 0) {
+          f.sparkT = 0.09;
+          for (const st of f.starts) {
+            const sp = st.clone().lerp(f.end, p);
+            sp.y += Math.sin(p * Math.PI) * 1.4;
+            this.particles.spawnBurst(sp, [0xfacc15, 0xfef08a], 3, 2.5, 0.55);
+          }
         }
       } else if (f.type === "eggplant_spin") {
         f.mesh.position.set(f.basePos.x, f.basePos.y + Math.sin(p * Math.PI) * 2.8 + p * 0.6, f.basePos.z);
@@ -3012,6 +3152,55 @@ export class BoardScene {
       }
     }
 
+    // Aktualizace 3D i klikatelných šipek pro míření magnetu
+    if (this.aimArrows.length > 0) {
+      const bob = Math.sin(elapsed * 5.6) * 0.32;
+      for (const aa of this.aimArrows) {
+        const dist3D = 2.3 + bob;
+        aa.mesh3D.visible = !isLobby;
+        aa.mesh3D.position.set(
+          aa.curTile.x + aa.ux * dist3D,
+          Math.max(aa.curTile.y, aa.nt.y) + 0.68,
+          aa.curTile.z + aa.uz * dist3D
+        );
+        if (aa.btnEl) {
+          const p0 = this.sm.projectToScreen(aa.curTile.x, aa.curTile.y + 0.85, aa.curTile.z);
+          const p1 = this.sm.projectToScreen(
+            aa.curTile.x + aa.ux * 3.3,
+            Math.max(aa.curTile.y, aa.nt.y) + 0.85,
+            aa.curTile.z + aa.uz * 3.3
+          );
+          if (isLobby || !p1.visible) {
+            aa.btnEl.style.display = "none";
+          } else {
+            const vx = p1.x - p0.x;
+            const vy = p1.y - p0.y;
+            const sDist = Math.hypot(vx, vy) || 1;
+            const angleDeg = Math.atan2(vy, vx) * (180 / Math.PI);
+            const push = Math.max(68, Math.min(108, sDist + 14));
+            const rawX = p0.x + (vx / sDist) * push;
+            const rawY = p0.y + (vy / sDist) * push;
+            const bx = Math.max(50, Math.min(this.sm.width - 50, rawX));
+            const by = Math.max(82, Math.min(this.sm.height - 102, rawY));
+            aa.btnEl.style.display = "grid";
+            aa.btnEl.style.left = `${bx}px`;
+            aa.btnEl.style.top = `${by}px`;
+            if (aa.rotEl) {
+              aa.rotEl.style.transform = `rotate(${angleDeg.toFixed(1)}deg)`;
+            }
+          }
+        }
+      }
+    }
+    if (this.aimTileHighlights.length > 0) {
+      const pulse = 0.86 + Math.sin(elapsed * 6.0) * 0.18;
+      for (const hl of this.aimTileHighlights) {
+        hl.mesh.visible = !isLobby;
+        hl.mesh.scale.setScalar(1 + Math.sin(elapsed * 5.0) * 0.08);
+        hl.mat.opacity = Math.max(0.25, Math.min(0.95, hl.baseOpacity * pulse));
+      }
+    }
+
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
       pop.age += dt;
@@ -3114,5 +3303,6 @@ export class BoardScene {
     if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
     if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
     this._clearBranchArrows();
+    this.clearAimArrows();
   }
 }

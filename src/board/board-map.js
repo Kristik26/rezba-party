@@ -610,6 +610,65 @@ export function undirectedTileDist(fromId, toId) {
   return 999;
 }
 
+export function getPrevTileIds(tileId) {
+  return BOARD_TILES.filter((t) => t.next.includes(tileId)).map((t) => t.id);
+}
+
+export function getDirectionalTiles(fromId, firstStepId, range = 2) {
+  if (fromId === firstStepId || range <= 0) return [];
+  const startTile = getTile(fromId);
+  const isForward = startTile.next.includes(firstStepId);
+  const isBackward = !isForward && getTile(firstStepId).next.includes(fromId);
+  if (!isForward && !isBackward) return [];
+
+  const visited = new Set([fromId, firstStepId]);
+  const result = [firstStepId];
+  let frontier = [firstStepId];
+
+  for (let step = 2; step <= range; step++) {
+    const nextFrontier = [];
+    for (const cur of frontier) {
+      const neighbors = isForward
+        ? getTile(cur).next
+        : getPrevTileIds(cur).filter((id) => id !== GRAVEYARD_TILE_ID);
+      for (const n of neighbors) {
+        if (!visited.has(n)) {
+          visited.add(n);
+          result.push(n);
+          nextFrontier.push(n);
+        }
+      }
+    }
+    frontier = nextFrontier;
+    if (frontier.length === 0) break;
+  }
+  return result;
+}
+
+export function getMagnetDirections(fromId, range = 2) {
+  const dirs = [];
+  const seen = new Set();
+  for (const nid of getTile(fromId).next) {
+    if (nid === fromId || seen.has(nid)) continue;
+    seen.add(nid);
+    dirs.push({
+      dirTileId: nid,
+      forward: true,
+      tileIds: getDirectionalTiles(fromId, nid, range),
+    });
+  }
+  for (const pid of getPrevTileIds(fromId)) {
+    if (pid === fromId || pid === GRAVEYARD_TILE_ID || seen.has(pid)) continue;
+    seen.add(pid);
+    dirs.push({
+      dirTileId: pid,
+      forward: false,
+      tileIds: getDirectionalTiles(fromId, pid, range),
+    });
+  }
+  return dirs;
+}
+
 export function getOffsetOnTile(tileId, indexInTile, totalInTile) {
   const tile = getTile(tileId);
   if (totalInTile <= 1) return { x: tile.x, y: tile.y, z: tile.z };
