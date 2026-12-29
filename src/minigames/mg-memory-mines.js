@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -11,7 +13,7 @@ import { sfx } from "../audio/sfx.js";
  * - Šlápnutí na minu vrátí hráče na start a pole zůstane trvale odhalené červeně!
  */
 export function createMemoryMines(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x0f172a, fogDensity: 0.011, hemiSky: 0xdbeafe, hemiGround: 0x1e293b, sunColor: 0xfef9c3, sunIntensity: 1.55 });
   sm.setArenaCamera(19, 17, 0, true);
 
@@ -25,12 +27,17 @@ export function createMemoryMines(ctx) {
   const START_Z = HALF_L + 2.4;
   const FINISH_Z = -HALF_L - 2.4;
 
-  // Voda pod minovým polem
-  const waterTex = getTexture("water");
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(110, 110),
-    new THREE.MeshStandardMaterial({ map: waterTex, color: 0x1e3a8a, roughness: 0.3 })
-  );
+  // Stylizovaná GLSL voda pod minovým polem
+  const waterMat = createStylizedWaterMaterial({
+    deepColor: 0x0a1c42,
+    midColor: 0x15346e,
+    shallowColor: 0x38bdf8,
+    foamColor: 0xe0f2fe,
+    fogColor: 0x0f172a,
+    fogNear: 36,
+    fogFar: 88,
+  });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(110, 110, 18, 18), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.position.y = -2.0;
   root.add(water);
@@ -54,7 +61,7 @@ export function createMemoryMines(ctx) {
 
   // Vygenerovat zaručenou bezpečnou cestu od řady 0 (start) k řadě 9 (cíl)
   const tileGeo = new THREE.BoxGeometry(1.86, 0.45, 1.86);
-  const stoneTex = getTexture("stone");
+  const stoneTex = getTexture("cyber_metal");
   const tiles = [];
   const safeSet = new Set();
 
@@ -127,7 +134,7 @@ export function createMemoryMines(ctx) {
     update(dt, inputs, myId) {
       elapsed += dt;
       revealLeft = Math.max(0, revealLeft - dt);
-      waterTex.offset.x += dt * 0.025;
+      updateWaterMaterial(waterMat, elapsed);
 
       if (isHost) {
         for (const ps of Object.values(pStates)) {
@@ -168,7 +175,9 @@ export function createMemoryMines(ctx) {
           const t = findTile(ps.x, ps.z);
           if (t && t.isMine) {
             t.revealed = true;
-            particles.spawnBurst({ x: t.x, y: 0.7, z: t.z }, [0xef4444, 0xf97316, 0xfacc15], 18, 8, 1.0);
+            particles.spawnExplosion({ x: t.x, y: 0.65, z: t.z }, { radius: 1.05, count: 22 });
+            spawnShockwave?.({ x: t.x, y: 0, z: t.z }, { color: 0xef4444, maxR: 3.8, duration: 0.38 });
+            spawnPopup?.(t.x, 2.0, t.z, "💥 MINA!", { color: "#fca5a5" });
             sm.triggerShake(0.35, 0.2);
             sfx.playExplosion();
             ps.x = (ids.indexOf(ps.id) - (ids.length - 1) / 2) * 1.1;
@@ -179,7 +188,7 @@ export function createMemoryMines(ctx) {
           if (ps.z <= FINISH_Z + 1.1) {
             ps.finishedAt = elapsed;
             sfx.playGoblet();
-            particles.spawnBurst({ x: ps.x, y: 1.5, z: ps.z }, [0xfacc15, 0x4ade80], 24, 8, 1.1);
+            particles.spawnConfetti({ x: ps.x, y: 1.5, z: ps.z }, { count: 40, spread: 7, height: 6 });
             return { finished: true };
           }
         }

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { getCrackTexture } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -38,6 +39,8 @@ export function createFallingTiles(ctx) {
   const GAP = 1.07;
   const RADIUS = 3;
   const hexGeo = new THREE.CylinderGeometry(HEX_R, HEX_R * 0.94, 0.48, 6);
+  const crackGeo = new THREE.CircleGeometry(HEX_R * 0.88, 6);
+  const crackMat = new THREE.MeshBasicMaterial({ map: getCrackTexture(), transparent: true, opacity: 0.92, depthWrite: false });
   const discoTex = getTexture("disco");
   const tiles = [];
   const floorBuckets = Array.from({ length: FLOORS }, () => []);
@@ -60,8 +63,14 @@ export function createFallingTiles(ctx) {
         const mesh = new THREE.Mesh(hexGeo, mat);
         mesh.position.set(x, baseY - 0.24, z);
         mesh.receiveShadow = true;
+        const crack = new THREE.Mesh(crackGeo, crackMat);
+        crack.rotation.x = -Math.PI / 2;
+        crack.rotation.z = Math.PI / 6;
+        crack.position.y = 0.252;
+        crack.visible = false;
+        mesh.add(crack);
         root.add(mesh);
-        const t = { idx, floor: f, q, r, x, baseY, z, state: 0, timer: 0, mesh, colA, colB };
+        const t = { idx, floor: f, q, r, x, baseY, z, state: 0, timer: 0, mesh, crack, colA, colB };
         tiles.push(t);
         floorBuckets[f].push(t);
       }
@@ -161,7 +170,7 @@ export function createFallingTiles(ctx) {
             t.timer -= dt;
             if (t.timer <= 0) {
               t.state = 2;
-              particles.spawnBurst({ x: t.x, y: t.baseY, z: t.z }, [t.colA, 0xf97316], 5, 4, 0.65);
+              particles.spawnDust({ x: t.x, y: t.baseY, z: t.z }, { count: 4, color: t.colA, scale: 1.05 });
             }
           }
         }
@@ -298,14 +307,21 @@ export function createFallingTiles(ctx) {
         if (isAbove) continue;
 
         if (t.state === 0) {
-          t.mesh.position.y = t.baseY - 0.24;
+          t.mesh.position.set(t.x, t.baseY - 0.24, t.z);
           t.mesh.material.color.setHex((t.q - t.r) % 2 === 0 ? t.colA : t.colB);
+          t.mesh.material.emissive.setHex(0x000000);
+          t.crack.visible = false;
         } else if (t.state === 1) {
-          t.mesh.position.y = t.baseY - 0.24 + Math.sin(elapsed * 48 + t.idx) * 0.06;
+          const jit = Math.sin(elapsed * 58 + t.idx) * 0.08;
+          t.mesh.position.set(t.x + jit, t.baseY - 0.24 + Math.cos(elapsed * 48 + t.idx) * 0.05, t.z - jit * 0.7);
           t.mesh.material.color.setHex(t.timer < 0.25 ? 0xef4444 : 0xfacc15);
+          t.mesh.material.emissive.setHex(t.timer < 0.25 ? 0x7f1d1d : 0x78350f);
+          t.crack.visible = true;
         } else {
           t.mesh.position.y = Math.max(-12, t.mesh.position.y - dt * 13);
           t.mesh.material.color.setHex(0x475569);
+          t.mesh.material.emissive.setHex(0x000000);
+          t.crack.visible = false;
         }
       }
 
@@ -404,6 +420,7 @@ export function createFallingTiles(ctx) {
 
     dispose() {
       hexGeo.dispose();
+      crackGeo.dispose();
     },
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -10,7 +11,7 @@ import { sfx } from "../audio/sfx.js";
  * - Útok omráčí soupeře na 1 s a vypadne z něj 30 % jeho mincí, které se rozkutálí!
  */
 export function createCoinThieves(ctx) {
-  const { root, players, isHost, sm, particles, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x064e3b, fogDensity: 0.011, hemiSky: 0xd1fae5, hemiGround: 0x064e3b, sunColor: 0xfef08a, sunIntensity: 1.65 });
   sm.setArenaCamera(18, 17, 0, true);
 
@@ -19,11 +20,12 @@ export function createCoinThieves(ctx) {
   const HALF = 8.4;
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(HALF * 2 + 1, 1.0, HALF * 2 + 1),
-    new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xfde68a, roughness: 0.78 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0xe9d8b4, roughness: 0.78 })
   );
   floor.position.y = -0.5;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.55, halfD: HALF + 0.55, color: 0xfacc15, skirtColor: 0x064e3b, y: 0.04 }));
 
   const wallMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.8 });
   for (const [x, z, w, d] of [
@@ -188,6 +190,8 @@ export function createCoinThieves(ctx) {
                 o.vx = (dx / d) * 10;
                 o.vz = (dz / d) * 10;
                 flashCharacterHit(meshes[o.id], 0.35);
+                spawnShockwave?.({ x: o.x, y: 0, z: o.z }, { color: 0xfacc15, maxR: 3.1, duration: 0.3 });
+                spawnPopup?.(o.x, 2.2, o.z, "💫 STUN!", { color: "#fde047" });
 
                 // Vypadne 30 % mincí a rozkutálí se po zemi!
                 const dropTotal = o.score > 0 ? Math.max(1, Math.round(o.score * 0.3)) : 0;
@@ -224,7 +228,8 @@ export function createCoinThieves(ctx) {
             if (Math.hypot(ps.x - c.x, ps.z - c.z) < 1.15 && ps.stun <= 0) {
               ps.score += c.val;
               sfx.playCoin();
-              particles.spawnBurst({ x: c.x, y: 0.8, z: c.z }, c.kind === "bag" ? 0x34d399 : 0xfacc15, 8, 4, 0.65);
+              particles.spawnSparkle({ x: c.x, y: 0.85, z: c.z }, { colors: c.kind === "bag" ? [0x34d399, 0xfef08a] : [0xfacc15, 0xffffff], count: c.kind === "bag" ? 6 : 3, spread: 0.6 });
+              spawnPopup?.(c.x, 1.5, c.z, c.kind === "bag" ? `+${c.val} 💰` : `+${c.val} 🪙`, { color: c.kind === "bag" ? "#86efac" : "#fef08a", scale: c.kind === "bag" ? 1.15 : 0.92 });
               coins.splice(i, 1);
             }
           }
@@ -240,12 +245,13 @@ export function createCoinThieves(ctx) {
       for (const id of ids) {
         const ps = pStates[id];
         const m = meshes[id];
-        m.visible = !(ps.hitImmune > 0 && ps.stun <= 0) || Math.sin(elapsed * 24) > 0;
+        m.visible = true;
         m.position.set(ps.x, 0, ps.z);
         m.rotation.y = ps.yaw;
         animateCharacterMesh(m, dt, elapsed, {
           speed: Math.hypot(ps.vx || 0, ps.vz || 0),
           stunned: (ps.stun || 0) > 0,
+          invuln: ps.hitImmune > 0 && ps.stun <= 0,
           active: id === myId,
         });
       }

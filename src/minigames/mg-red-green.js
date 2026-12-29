@@ -11,7 +11,7 @@ import { sfx } from "../audio/sfx.js";
  * - Druhé tlačítko (altSeq): hod kamínkem po soupeři vpřed, který ho popostrčí!
  */
 export function createRedGreen(ctx) {
-  const { root, players, isHost, sm, particles, setRedGreenLabel, setAltCooldown, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setRedGreenLabel, setAltCooldown, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.0085, hemiSky: 0xdbeafe, hemiGround: 0x166534, sunColor: 0xfef3c7, sunIntensity: 1.65 });
 
   root.add(createSkyDome("tropical"));
@@ -35,6 +35,19 @@ export function createRedGreen(ctx) {
   const sideR = sideL.clone();
   sideR.position.x = TRACK_W / 2 + 9;
   root.add(sideL, sideR);
+
+  // Červenobílé obrubníky podél celé 96m tratě pro lepší pocit rychlosti
+  const curbRed = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.55 });
+  const curbWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+  const curbGeo = new THREE.BoxGeometry(0.55, 0.22, 4.0);
+  for (let cz = -50; cz <= 50; cz += 4.0) {
+    const mat = Math.floor((cz + 50) / 4) % 2 === 0 ? curbRed : curbWhite;
+    const cL = new THREE.Mesh(curbGeo, mat);
+    cL.position.set(-TRACK_W / 2 - 0.28, 0.11, cz);
+    const cR = new THREE.Mesh(curbGeo, mat);
+    cR.position.set(TRACK_W / 2 + 0.28, 0.11, cz);
+    root.add(cL, cR);
+  }
 
   // Startovní čára
   const startLine = new THREE.Mesh(
@@ -158,6 +171,7 @@ export function createRedGreen(ctx) {
       }
       const k = clamp(p.t / p.dur, 0, 1);
       m.position.set(p.sx + (p.ex - p.sx) * k, 1.0 + Math.sin(k * Math.PI) * 2.5, p.sz + (p.ez - p.sz) * k);
+      trails?.emit(m.position, { color: 0xcbd5e1, scale: 0.55, life: 0.18 });
     }
   }
 
@@ -195,12 +209,15 @@ export function createRedGreen(ctx) {
               victim.z = Math.max(FINISH_Z, victim.z - 0.9);
               victim.speed = 6.6;
               flashCharacterHit(meshes[victim.id], 0.2);
-              particles.spawnBurst({ x: victim.x, y: 1.0, z: victim.z }, 0xcbd5e1, 8, 5, 0.7);
+              particles.spawnSparks({ x: victim.x, y: 1.0, z: victim.z }, 0xcbd5e1, 8, 6);
+              spawnPopup?.(victim.x, 2.1, victim.z, "🪨 AU!", { color: "#e2e8f0" });
               sfx.playHit();
               if (light === "red" && redGrace <= 0) {
                 victim.z = Math.min(START_Z, victim.z + 6.5);
                 victim.stun = 0.85;
-                particles.spawnBurst({ x: victim.x, y: 1.2, z: victim.z }, [0xef4444, 0xf97316], 18, 7, 1.0);
+                particles.spawnExplosion({ x: victim.x, y: 1.1, z: victim.z }, { radius: 0.95, count: 18 });
+                spawnShockwave?.({ x: victim.x, y: 0, z: victim.z }, { color: 0xef4444, maxR: 3.4, duration: 0.35 });
+                spawnPopup?.(victim.x, 2.3, victim.z, "🚨 POHYB!", { color: "#fca5a5" });
                 sfx.playExplosion();
               }
             }
@@ -250,7 +267,9 @@ export function createRedGreen(ctx) {
               ps.stun = 0.85;
               ps.speed = 0;
               flashCharacterHit(meshes[ps.id], 0.35);
-              particles.spawnBurst({ x: ps.x, y: 1.2, z: ps.z }, [0xef4444, 0xf97316], 20, 7, 1.0);
+              particles.spawnExplosion({ x: ps.x, y: 1.1, z: ps.z }, { radius: 1.0, count: 20 });
+              spawnShockwave?.({ x: ps.x, y: 0, z: ps.z }, { color: 0xef4444, maxR: 3.6, duration: 0.35 });
+              spawnPopup?.(ps.x, 2.3, ps.z, "🚨 POHYB!", { color: "#fca5a5" });
               sfx.playExplosion();
               continue;
             }
@@ -262,6 +281,7 @@ export function createRedGreen(ctx) {
 
           if (ps.z <= FINISH_Z + 0.5) {
             ps.finishedAt = elapsed;
+            particles.spawnConfetti({ x: ps.x, y: 1.8, z: ps.z }, { count: 44, spread: 8, height: 6.5 });
             sfx.playGoblet();
             return { finished: true };
           }

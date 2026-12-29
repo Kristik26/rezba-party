@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -9,7 +10,7 @@ import { sfx } from "../audio/sfx.js";
  * - Posledních 15 s platí DVOJNÁSOBEK bodů (2×)!
  */
 export function createKingHill(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml } = ctx;
   sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.011, hemiSky: 0xdbeafe, hemiGround: 0x166534, sunColor: 0xfef9c3, sunIntensity: 1.65 });
   sm.setArenaCamera(18.5, 17, 0, true);
 
@@ -18,26 +19,40 @@ export function createKingHill(ctx) {
   const R = 9.0;
   const hill = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R + 1.8, 1.8, 28),
-    new THREE.MeshStandardMaterial({ map: getTexture("grass"), roughness: 0.85 })
+    new THREE.MeshStandardMaterial({ map: getTexture("grass"), color: 0x5fd170, roughness: 0.85 })
   );
   hill.position.y = -0.9;
   hill.receiveShadow = true;
   root.add(hill);
+  root.add(createArenaRim({ shape: "circle", radius: R + 0.16, color: 0x22c55e, skirtColor: 0x8b6b3e, y: 0.03 }));
 
-  // Bodovací kruh
+  const beachSkirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(R + 1.25, R + 2.6, 0.85, 28),
+    new THREE.MeshStandardMaterial({ map: getTexture("sand"), color: 0xf3daa0, roughness: 0.9 })
+  );
+  beachSkirt.position.y = -1.6;
+  root.add(beachSkirt);
+
+  // Bodovací kruh + rotující zlatý maják
   const zoneGroup = new THREE.Group();
   const zoneDisc = new THREE.Mesh(
     new THREE.CircleGeometry(1, 32),
-    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false })
   );
   zoneDisc.rotation.x = -Math.PI / 2;
   zoneDisc.position.y = 0.05;
   const zoneWall = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, 2.2, 32, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
   );
   zoneWall.position.y = 1.1;
-  zoneGroup.add(zoneDisc, zoneWall);
+  const zoneBeacon = new THREE.Mesh(
+    new THREE.TorusGeometry(1.02, 0.08, 6, 32),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 })
+  );
+  zoneBeacon.rotation.x = Math.PI / 2;
+  zoneBeacon.position.y = 0.12;
+  zoneGroup.add(zoneDisc, zoneWall, zoneBeacon);
   root.add(zoneGroup);
 
   const ids = Object.keys(players);
@@ -68,7 +83,9 @@ export function createKingHill(ctx) {
     const dist = 2.0 + Math.random() * Math.max(1.2, R - zr - 2.6);
     zx = Math.cos(a) * dist;
     zz = Math.sin(a) * dist;
-    particles.spawnBurst({ x: zx, y: 1.0, z: zz }, 0xfacc15, 18, 7, 1.0);
+    particles.spawnSparkle({ x: zx, y: 0.8, z: zz }, { count: 10, spread: zr * 0.7, rise: 3.0 });
+    spawnShockwave?.({ x: zx, y: 0, z: zz }, { color: 0xfacc15, maxR: zr + 2.2, duration: 0.42 });
+    spawnPopup?.(zx, 2.2, zz, "⛰️ NOVÁ ZÓNA!", { color: "#fef08a" });
     sfx.playGoblet();
   }
 
@@ -136,6 +153,8 @@ export function createKingHill(ctx) {
                 o.stun = 0.4;
                 o.hitImmune = 1.25;
                 flashCharacterHit(meshes[o.id], 0.25);
+                spawnShockwave?.({ x: o.x, y: 0, z: o.z }, { color: 0xfacc15, maxR: 2.6, duration: 0.28 });
+                spawnPopup?.(o.x, 2.1, o.z, "💥 AU!", { color: "#fca5a5" });
               }
             }
           }
@@ -153,6 +172,12 @@ export function createKingHill(ctx) {
       const zCol = isDouble ? 0xf97316 : 0xfacc15;
       zoneDisc.material.color.setHex(zCol);
       zoneWall.material.color.setHex(zCol);
+      zoneBeacon.scale.setScalar(zr * (1 + Math.sin(elapsed * (isDouble ? 12 : 5)) * 0.04));
+      zoneBeacon.material.color.setHex(isDouble ? 0xfb7185 : 0xfef08a);
+      zoneBeacon.position.y = 0.14 + Math.sin(elapsed * 4) * 0.06;
+      if (Math.random() < dt * (isDouble ? 5.5 : 2.5)) {
+        particles.spawnSparkle({ x: zx, y: 0.3, z: zz }, { colors: isDouble ? [0xf97316, 0xfef08a, 0xfb7185] : [0xfacc15, 0xfef08a], count: 1, spread: zr * 0.8, rise: 2.0 });
+      }
 
       setPromptHtml(`
         <div class="mg-prompt-card" style="border-color:${isDouble ? "#f97316" : "#facc15"};">

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim, createDangerZone, updateDangerZone } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -11,7 +12,7 @@ import { sfx } from "../audio/sfx.js";
  * - Celkem 5 vln, kapacita postupně klesá!
  */
 export function createCrowdedBunker(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml } = ctx;
   sm.setAtmosphere({ bg: 0x3b0a0a, fogDensity: 0.012, hemiSky: 0xffedd5, hemiGround: 0x450a0a, sunColor: 0xfed7aa, sunIntensity: 1.5 });
   sm.setArenaCamera(19, 17, 0, true);
 
@@ -20,11 +21,12 @@ export function createCrowdedBunker(ctx) {
   const HALF = 8.4;
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(HALF * 2 + 1.4, 1.0, HALF * 2 + 1.4),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.85 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0xb09f8e, roughness: 0.82 })
   );
   floor.position.y = -0.5;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.7, halfD: HALF + 0.7, color: 0xf97316, skirtColor: 0x450a0a, y: 0.04 }));
 
   const bunkerCoords = [
     { id: 0, x: -5.4, z: -5.4, color: 0x38bdf8 },
@@ -49,12 +51,14 @@ export function createCrowdedBunker(ctx) {
     arch.position.y = 0.22;
     const shield = new THREE.Mesh(
       new THREE.SphereGeometry(2.35, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
     );
-    g.add(pad, arch, shield);
+    const dangerZone = createDangerZone(2.75, { color: 0xef4444, fillColor: 0xfb923c });
+    dangerZone.position.y = 0.06;
+    g.add(pad, arch, shield, dangerZone);
     g.userData = { pad, shield };
     root.add(g);
-    return { ...b, mesh: g, occupants: [], destroyed: false };
+    return { ...b, mesh: g, dangerZone, occupants: [], destroyed: false };
   });
 
   const ids = Object.keys(players);
@@ -202,7 +206,9 @@ export function createCrowdedBunker(ctx) {
             for (let k = 0; k < destroyCount; k++) {
               const b = bunkers[order[k]];
               b.destroyed = true;
-              particles.spawnBurst({ x: b.x, y: 1.5, z: b.z }, [0xef4444, 0xf97316, 0xfacc15], 28, 10, 1.3);
+              particles.spawnExplosion({ x: b.x, y: 1.4, z: b.z }, { radius: 1.45, count: 28 });
+              spawnShockwave?.({ x: b.x, y: 0, z: b.z }, { color: 0xef4444, maxR: 4.8, duration: 0.48 });
+              spawnPopup?.(b.x, 2.2, b.z, "☄️ ZNIČEN!", { color: "#fca5a5" });
             }
             sm.triggerShake(0.65, 0.35);
             sfx.playExplosion();
@@ -226,10 +232,13 @@ export function createCrowdedBunker(ctx) {
         ctx.setCooldown(pStates[myId] ? pStates[myId].cd / 1.2 : 0);
       }
 
-      // Vizuál bunkrů
+      // Vizuál bunkrů + plnící se červený telegraf dopadu meteoritu
+      const hideProg = phase === "hide" ? clamp(1 - phaseTimer / 5.0, 0, 1) : 0;
       bunkers.forEach((b) => {
         b.mesh.userData.shield.visible = !b.destroyed;
         b.mesh.userData.pad.material.color.setHex(b.destroyed ? 0x1e293b : b.color);
+        b.dangerZone.visible = phase === "hide" && !b.destroyed;
+        if (b.dangerZone.visible) updateDangerZone(b.dangerZone, hideProg, elapsed);
       });
 
       const capText = bunkers.map((b) => `${b.destroyed ? "💥" : `${b.occupants.length}/${capacity}`}`).join("  •  ");

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getAvatar, clamp } from "../config/constants.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -10,20 +11,21 @@ import { sfx } from "../audio/sfx.js";
  * - Občas vyskočí SABOTÁŽ! — kdo na ni klikne první, ubere lídrovi 20 % tlaku!
  */
 export function createRocketFingers(ctx) {
-  const { root, players, isHost, sm, particles, setRocketSabotage, setPromptHtml } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup, setRocketSabotage, setPromptHtml } = ctx;
   sm.setAtmosphere({ bg: 0x020617, fogDensity: 0.008, hemiSky: 0xbfdbfe, hemiGround: 0x1e293b, sunColor: 0xfef08a, sunIntensity: 1.55 });
   sm.setArenaCamera(9.5, 19.5, 2.2, true);
 
   root.add(createSkyDome("night"));
 
-  // Startovací rampa
+  // Startovací rampa s kovovým panelem a neonovým lemem
   const pad = new THREE.Mesh(
     new THREE.BoxGeometry(20, 1.0, 10),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x475569, roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ map: getTexture("cyber_metal"), roughness: 0.5, metalness: 0.35 })
   );
   pad.position.y = -0.5;
   pad.receiveShadow = true;
   root.add(pad);
+  root.add(createArenaRim({ shape: "box", halfW: 10.1, halfD: 5.1, color: 0x38bdf8, skirtColor: 0x0f172a, y: 0.04 }));
 
   const ids = Object.keys(players);
   const pStates = {};
@@ -70,7 +72,20 @@ export function createRocketFingers(ctx) {
     gaugeFill.position.set(0, 0.5, -1.25);
 
     const rocketBody = new THREE.Group();
-    rocketBody.add(body, nose, flame);
+    const finMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.4 });
+    for (let fi = 0; fi < 3; fi++) {
+      const fa = (fi / 3) * Math.PI * 2;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.75, 0.52), finMat);
+      fin.position.set(Math.sin(fa) * 0.55, 0.78, Math.cos(fa) * 0.55);
+      fin.rotation.y = fa;
+      rocketBody.add(fin);
+    }
+    const porthole = new THREE.Mesh(
+      new THREE.CircleGeometry(0.2, 12),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+    );
+    porthole.position.set(0, 1.85, 0.49);
+    rocketBody.add(body, nose, flame, porthole);
     rg.add(rocketBody, gaugeBg, gaugeFill);
     root.add(rg);
     rockets[id] = { rg, rocketBody, flame, gaugeFill };
@@ -146,7 +161,9 @@ export function createRocketFingers(ctx) {
               .sort((a, b) => b.pressure - a.pressure)[0];
             if (leader) {
               leader.pressure = Math.max(0, leader.pressure - 20);
-              particles.spawnBurst({ x: leader.x, y: 2.8, z: 0 }, [0xa855f7, 0xef4444, 0xfacc15], 24, 9, 1.1);
+              particles.spawnExplosion({ x: leader.x, y: 2.8, z: 0 }, { colors: [0xa855f7, 0xef4444, 0xfacc15], radius: 1.05, count: 22 });
+              spawnShockwave?.({ x: leader.x, y: 0.1, z: 0 }, { color: 0xc084fc, maxR: 3.4, duration: 0.36 });
+              spawnPopup?.(leader.x, 3.6, 0, "⚡ -20%!", { color: "#fb7185", scale: 1.2 });
               sm.triggerShake(0.45, 0.25);
               sfx.playExplosion();
             }
@@ -182,6 +199,12 @@ export function createRocketFingers(ctx) {
         r.rocketBody.position.y = frac * 1.4 + (winnerId === id ? 6 : 0);
         r.flame.scale.set(0.6 + frac * 0.9, 0.4 + frac * 2.1, 0.6 + frac * 0.9);
         r.flame.material.color.setHex(Math.sin(elapsed * 30) > 0 ? 0xf97316 : 0xfef08a);
+        if (frac > 0.25 && Math.random() < dt * (2.5 + frac * 8)) {
+          particles.spawnSmoke({ x: ps.x, y: Math.max(0.1, r.rocketBody.position.y - 0.15), z: 0 }, { count: 1, color: 0xe2e8f0, scale: 0.8 + frac * 0.5, rise: -0.6 });
+        }
+        if (winnerId === id) {
+          trails?.emit({ x: ps.x, y: r.rocketBody.position.y - 0.2, z: 0 }, { color: 0xfacc15, scale: 1.4, life: 0.3 });
+        }
       }
 
       return {

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createStylizedWaterMaterial, updateWaterMaterial } from "../engine/water-shader.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -10,42 +12,56 @@ import { sfx } from "../audio/sfx.js";
  * - Podržením tlačítka se nabije silný náraz vpřed (pomalý pohyb během nabíjení)
  */
 export function createIceSumo(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x0c4a6e, fogDensity: 0.011, hemiSky: 0xe0f2fe, hemiGround: 0x0369a1, sunColor: 0xffffff, sunIntensity: 1.55 });
   sm.setArenaCamera(16.5, 16.5, 0, true);
 
   root.add(createSkyDome("arctic"));
-
-  const waterTex = getTexture("water");
-  const sea = new THREE.Mesh(
-    new THREE.PlaneGeometry(110, 110),
-    new THREE.MeshStandardMaterial({ map: waterTex, color: 0x075985, roughness: 0.2, metalness: 0.25 })
-  );
-  sea.rotation.x = -Math.PI / 2;
-  sea.position.y = -2.8;
-  root.add(sea);
-
-  const bergMat = new THREE.MeshStandardMaterial({ map: getTexture("ice"), roughness: 0.3 });
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.25;
-    const h = 2.6 + (i % 3) * 1.4;
-    const berg = new THREE.Mesh(new THREE.ConeGeometry(2.4 + (i % 2) * 1.1, h, 6), bergMat);
-    berg.position.set(Math.cos(a) * 17.5, -1.8 + h * 0.4, Math.sin(a) * 17.5);
-    root.add(berg);
-  }
 
   const STAGES = [9.0, 7.3, 5.8, 4.4];
   let stageIdx = 0;
   let arenaR = STAGES[0];
   let nextShrinkAt = 10.0;
 
+  // Stylizovaný arktický GLSL oceán s tyrkysovou mělčinou & pěnou kolem zmenšující se kry
+  const seaMat = createStylizedWaterMaterial({
+    deepColor: 0x062d52,
+    midColor: 0x0c4a6e,
+    shallowColor: 0x38bdf8,
+    foamColor: 0xe0f2fe,
+    fogColor: 0x083358,
+    fogNear: 32,
+    fogFar: 78,
+    islands: [{ x: 0, z: 0, rx: STAGES[0], rz: STAGES[0] }],
+  });
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(120, 120, 22, 22), seaMat);
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.y = -2.4;
+  root.add(sea);
+
+  // Ledovce bezpečně mimo všechny 3 zadní tribuny (arena-decor.js: [-0.85π, -0.5π, -0.15π])
+  const standAngles = [-Math.PI * 0.85, -Math.PI * 0.5, -Math.PI * 0.15];
+  const bergMat = new THREE.MeshStandardMaterial({ map: getTexture("ice"), roughness: 0.28, flatShading: true });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.12;
+    const normA = a > Math.PI ? a - Math.PI * 2 : a;
+    if (standAngles.some((sa) => Math.abs(sa - normA) < 0.35)) continue;
+    const h = 2.8 + (i % 3) * 1.4;
+    const berg = new THREE.Mesh(new THREE.ConeGeometry(2.3 + (i % 2) * 0.9, h, 6), bergMat);
+    berg.position.set(Math.cos(a) * 21.0, -1.6 + h * 0.4, Math.sin(a) * 21.0);
+    root.add(berg);
+  }
+
   const iceFloe = new THREE.Mesh(
     new THREE.CylinderGeometry(STAGES[0], STAGES[0] - 0.8, 1.5, 30),
-    new THREE.MeshStandardMaterial({ map: getTexture("ice"), roughness: 0.14, metalness: 0.15 })
+    new THREE.MeshStandardMaterial({ map: getTexture("ice"), roughness: 0.16, metalness: 0.12 })
   );
   iceFloe.position.y = -0.75;
   iceFloe.receiveShadow = true;
   root.add(iceFloe);
+
+  const iceRim = createArenaRim({ shape: "circle", radius: STAGES[0], color: 0x7dd3fc, skirtColor: 0x0c4a6e, y: 0.02 });
+  root.add(iceRim);
 
   const warnRim = new THREE.Mesh(
     new THREE.RingGeometry(STAGES[0] - 0.5, STAGES[0], 32),
@@ -95,7 +111,8 @@ export function createIceSumo(ctx) {
     ps.cd = 1.15;
     ps.charging = false;
     ps.charge = 0;
-    particles.spawnBurst({ x: ps.x, y: 0.45, z: ps.z }, [0xe0f2fe, 0xfacc15], 12, 6, 0.75);
+    particles.spawnSparks({ x: ps.x, y: 0.45, z: ps.z }, [0xe0f2fe, 0xfacc15], 10, 7);
+    spawnShockwave?.({ x: ps.x, y: 0, z: ps.z }, { color: 0x7dd3fc, maxR: 2.8 + ps.charge * 1.2, duration: 0.32 });
     sfx.playClick();
   }
 
@@ -132,7 +149,7 @@ export function createIceSumo(ctx) {
   return {
     update(dt, inputs, myId) {
       elapsed += dt;
-      waterTex.offset.x += dt * 0.03;
+      updateWaterMaterial(seaMat, elapsed);
       snowTimer -= dt;
       if (snowTimer <= 0) {
         snowTimer = 0.28;
@@ -146,6 +163,8 @@ export function createIceSumo(ctx) {
           arenaR = STAGES[stageIdx];
           nextShrinkAt += 10.0;
           particles.spawnBurst({ x: 0, y: 0.2, z: 0 }, [0xe0f2fe, 0x38bdf8], 26, 9, 1.1);
+          spawnShockwave?.({ x: 0, y: 0, z: 0 }, { color: 0xef4444, startR: arenaR * 0.8, maxR: arenaR + 3.2, duration: 0.48 });
+          spawnPopup?.(0, 2.2, 0, "❄️ KRA SE ZMENŠUJE!", { color: "#7dd3fc", scale: 1.05 });
           sm.triggerShake(0.45, 0.3);
           sfx.playExplosion();
         }
@@ -230,7 +249,8 @@ export function createIceSumo(ctx) {
                 }
                 flashCharacterHit(meshes[a.id], 0.16);
                 flashCharacterHit(meshes[b.id], 0.16);
-                particles.spawnBurst({ x: (a.x + b.x) / 2, y: 0.9, z: (a.z + b.z) / 2 }, 0xe0f2fe, 8, 5, 0.7);
+                particles.spawnSparks({ x: (a.x + b.x) / 2, y: 0.9, z: (a.z + b.z) / 2 }, [0xe0f2fe, 0xfacc15], 10, 7);
+                spawnShockwave?.({ x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2 }, { color: 0xfef08a, maxR: 2.6, duration: 0.28 });
                 sfx.playHit();
               }
             }
@@ -246,7 +266,13 @@ export function createIceSumo(ctx) {
       const sc = arenaR / STAGES[0];
       iceFloe.scale.x += (sc - iceFloe.scale.x) * Math.min(1, dt * 7);
       iceFloe.scale.z = iceFloe.scale.x;
+      iceRim.scale.set(iceFloe.scale.x, 1, iceFloe.scale.x);
       warnRim.scale.set(iceFloe.scale.x, iceFloe.scale.x, 1);
+      if (seaMat.uniforms?.uIslands?.value?.[0]) {
+        const curR = iceFloe.scale.x * STAGES[0];
+        seaMat.uniforms.uIslands.value[0].z = curR + 0.6;
+        seaMat.uniforms.uIslands.value[0].w = curR + 0.6;
+      }
       const shrinkSoon = stageIdx < STAGES.length - 1 && (nextShrinkAt - elapsed) <= 2.2;
       warnRim.material.opacity = shrinkSoon ? (Math.sin(elapsed * 18) > 0 ? 0.78 : 0.2) : 0;
 
@@ -267,6 +293,8 @@ export function createIceSumo(ctx) {
           stunned: (ps.stun || 0) > 0,
           ko: !ps.alive,
           active: id === myId,
+          charge: ps.charging ? ps.charge : 0,
+          invuln: (ps.hitImmune || 0) > 0,
         });
       }
 

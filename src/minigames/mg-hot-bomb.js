@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { clamp } from "../config/constants.js";
 import { sfx } from "../audio/sfx.js";
 
@@ -11,7 +12,7 @@ import { sfx } from "../audio/sfx.js";
  * - Po vypršení bomba vybuchne a okamžitě se objeví nová s kratším časem
  */
 export function createHotBomb(ctx) {
-  const { root, players, isHost, sm, particles, setPromptHtml, myId: initMyId } = ctx;
+  const { root, players, isHost, sm, particles, spawnShockwave, spawnPopup, setPromptHtml, myId: initMyId } = ctx;
   sm.setAtmosphere({ bg: 0x451a03, fogDensity: 0.011, hemiSky: 0xffedd5, hemiGround: 0x451a03, sunColor: 0xfde047, sunIntensity: 1.55 });
   sm.setArenaCamera(18.5, 17, 0, true);
 
@@ -20,11 +21,12 @@ export function createHotBomb(ctx) {
   const HALF = 8.4;
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(HALF * 2 + 1.2, 1.0, HALF * 2 + 1.2),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0xfde68a, roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ map: getTexture("arena_stone"), color: 0xf3e4c3, roughness: 0.72 })
   );
   floor.position.y = -0.5;
   floor.receiveShadow = true;
   root.add(floor);
+  root.add(createArenaRim({ shape: "box", halfW: HALF + 0.6, halfD: HALF + 0.6, color: 0xf97316, skirtColor: 0x451a03, y: 0.04 }));
 
   const wallMat = new THREE.MeshStandardMaterial({ map: getTexture("wood"), roughness: 0.85 });
   for (const [x, z, w, d] of [
@@ -114,6 +116,7 @@ export function createHotBomb(ctx) {
   let passImmune = 0.6;
   let lastPasserId = null;
   let passBackCd = 0;
+  let fuseSparkT = 0;
   let elapsed = 0;
 
   function pickNextHolder() {
@@ -196,7 +199,9 @@ export function createHotBomb(ctx) {
           const v = pStates[holderId];
           v.alive = false;
           v.deathTime = elapsed;
-          particles.spawnBurst({ x: v.x, y: 1.1, z: v.z }, [0xef4444, 0xf97316, 0xfacc15], 30, 10, 1.25);
+          particles.spawnExplosion({ x: v.x, y: 1.0, z: v.z }, { radius: 1.35, count: 28 });
+          spawnShockwave?.({ x: v.x, y: 0, z: v.z }, { color: 0xef4444, maxR: 5.5, duration: 0.45 });
+          spawnPopup?.(v.x, 2.3, v.z, "💥 BUM!", { color: "#fca5a5", scale: 1.25 });
           sm.triggerShake(0.65, 0.35);
           sfx.playExplosion();
           holderId = pickNextHolder();
@@ -284,7 +289,9 @@ export function createHotBomb(ctx) {
               h.vx = (dx / d) * 9.5;
               h.vz = (dz / d) * 9.5;
               flashCharacterHit(meshes[o.id], 0.35);
-              particles.spawnBurst({ x: o.x, y: 1.5, z: o.z }, [0xf97316, 0xfacc15], 12, 6, 0.85);
+              particles.spawnSparks({ x: o.x, y: 1.5, z: o.z }, [0xf97316, 0xfacc15], 12, 8);
+              spawnShockwave?.({ x: o.x, y: 0, z: o.z }, { color: 0xf97316, maxR: 3.0, duration: 0.3 });
+              spawnPopup?.(o.x, 2.3, o.z, "💣 BOMBA!", { color: "#fde047" });
               sfx.playHit();
               break;
             }
@@ -303,6 +310,11 @@ export function createHotBomb(ctx) {
         bombGroup.position.set(holder.x, 2.35 + Math.sin(elapsed * 8) * 0.1, holder.z);
         bombBall.scale.setScalar(pulse);
         bombBall.material.emissiveIntensity = Math.sin(elapsed * (bombTimer < 3 ? 28 : 12)) > 0 ? 1.6 : 0.25;
+        fuseSparkT -= dt;
+        if (fuseSparkT <= 0) {
+          fuseSparkT = bombTimer < 3 ? 0.08 : 0.22;
+          particles.spawnSparks({ x: holder.x + 0.28, y: 2.95, z: holder.z }, [0xfef08a, 0xf97316], bombTimer < 3 ? 4 : 2, 4.5);
+        }
       }
 
       updatePrompt();
@@ -323,6 +335,7 @@ export function createHotBomb(ctx) {
         animateCharacterMesh(m, dt, elapsed, {
           speed: Math.hypot(ps.vx || 0, ps.vz || 0),
           stunned: (ps.stun || 0) > 0,
+          invuln: (ps.hitImmune || 0) > 0,
           active: id === myId,
         });
       }

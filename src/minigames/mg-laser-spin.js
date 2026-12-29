@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCharacterMesh, animateCharacterMesh, flashCharacterHit } from "../engine/character-mesh.js";
 import { getTexture, createSkyDome } from "../engine/textures.js";
+import { createArenaRim } from "../engine/arena-fx.js";
 import { sfx } from "../audio/sfx.js";
 
 /**
@@ -10,7 +11,7 @@ import { sfx } from "../audio/sfx.js";
  * - Skok přes laser
  */
 export function createLaserSpin(ctx) {
-  const { root, players, isHost, sm, particles } = ctx;
+  const { root, players, isHost, sm, particles, trails, spawnShockwave, spawnPopup } = ctx;
   sm.setAtmosphere({ bg: 0x1e1b4b, fogDensity: 0.012, hemiSky: 0xe0e7ff, hemiGround: 0x3b0764, sunColor: 0xfef3c7, sunIntensity: 1.5 });
   sm.setArenaCamera(16.5, 16.5, 0.5, true);
 
@@ -28,19 +29,13 @@ export function createLaserSpin(ctx) {
   const R = 8.6;
   const platform = new THREE.Mesh(
     new THREE.CylinderGeometry(R, R + 0.6, 1.4, 30),
-    new THREE.MeshStandardMaterial({ map: getTexture("stone"), roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ map: getTexture("cyber_metal"), roughness: 0.45, metalness: 0.35 })
   );
   platform.position.y = -0.7;
   platform.receiveShadow = true;
   root.add(platform);
 
-  const innerRing = new THREE.Mesh(
-    new THREE.TorusGeometry(R - 0.1, 0.18, 8, 36),
-    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.3 })
-  );
-  innerRing.rotation.x = Math.PI / 2;
-  innerRing.position.y = 0.02;
-  root.add(innerRing);
+  root.add(createArenaRim({ shape: "circle", radius: R + 0.15, color: 0xf43f5e, skirtColor: 0x0f172a, y: 0.04 }));
 
   const colMat = new THREE.MeshStandardMaterial({ map: getTexture("stone"), color: 0x64748b, roughness: 0.85 });
   for (let i = 0; i < 6; i++) {
@@ -66,16 +61,20 @@ export function createLaserSpin(ctx) {
   root.add(crystal);
 
   const barMat = new THREE.MeshBasicMaterial({ color: 0xff2255 });
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5, transparent: true, opacity: 0.42 });
+  const coreBeamMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5, transparent: true, opacity: 0.4, depthWrite: false });
   const makeBar = () => {
     const g = new THREE.Group();
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, R * 1.95, 8), barMat);
     beam.rotation.z = Math.PI / 2;
     beam.position.y = 0.65;
+    const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, R * 1.95, 8), coreBeamMat);
+    innerCore.rotation.z = Math.PI / 2;
+    innerCore.position.y = 0.65;
     const aura = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, R * 1.95, 8), glowMat);
     aura.rotation.z = Math.PI / 2;
     aura.position.y = 0.65;
-    g.add(aura, beam);
+    g.add(aura, beam, innerCore);
     root.add(g);
     return g;
   };
@@ -259,7 +258,9 @@ export function createLaserSpin(ctx) {
               ps.vy = 5.5;
               ps.stun = 0.55;
               flashCharacterHit(meshes[ps.id], 0.35);
-              particles.spawnBurst({ x: ps.x, y: 0.9, z: ps.z }, [0xff2255, 0xfacc15], 16, 7, 1.0);
+              particles.spawnSparks({ x: ps.x, y: 0.9, z: ps.z }, [0xff2255, 0xfacc15], 16, 10);
+              spawnShockwave?.({ x: ps.x, y: 0, z: ps.z }, { color: 0xf43f5e, maxR: 3.4, duration: 0.35 });
+              spawnPopup?.(ps.x, 2.2, ps.z, "⚡ ZÁSAH!", { color: "#fb7185" });
               sm.triggerShake(0.35, 0.2);
               sfx.playHit();
             }
@@ -279,7 +280,16 @@ export function createLaserSpin(ctx) {
       const angles = activeAngles();
       bars.forEach((b, i) => {
         b.visible = i < beamCount;
-        if (b.visible) b.rotation.y = angles[i];
+        if (b.visible) {
+          b.rotation.y = angles[i];
+          if (trails) {
+            const a = angles[i];
+            const tx = Math.cos(a) * (R * 0.92);
+            const tz = -Math.sin(a) * (R * 0.92);
+            trails.emit({ x: tx, y: 0.65, z: tz }, { color: 0xff2255, scale: 0.9, life: 0.2 });
+            trails.emit({ x: -tx, y: 0.65, z: -tz }, { color: 0xfb7185, scale: 0.9, life: 0.2 });
+          }
+        }
       });
 
       for (const id of ids) {
