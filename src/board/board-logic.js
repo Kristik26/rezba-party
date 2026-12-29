@@ -217,7 +217,7 @@ export class BoardController {
             voice: { category: "spawn", clipIdx },
           });
           this._setBanner(
-            "👹 BEJR-TROLL DORAZIL NA OSTROV!",
+            "👹 BEJR DORAZIL NA OSTROV!",
             "Pozor! Na konci každého kola jde lovit nejbližšího hráče!",
             "danger",
             2400
@@ -1384,35 +1384,9 @@ export class BoardController {
 
     const targetTile = getTile(target.tileId);
 
-    // Krok A: Zaměření a greet hláška
-    this.state.phase = "bejr_turn";
-    bejr.state = "turn_start";
-    bejr.targetId = target.id;
-    bejr.roll = null;
-    bejr.path = null;
-    bejr.yaw = Number(Math.atan2(targetTile.x - bejr.x, targetTile.z - bejr.z).toFixed(2));
-    const greetIdx = bejrVoice.pickClipIndex("greet");
-    this._fx({
-      type: "bejr_turn_start",
-      targetId: target.id,
-      voice: { category: "greet", clipIdx: greetIdx },
-    });
-    this._setBanner("👹 TAH BEJR-TROLLA!", `Zaměřil se na ${target.name}!`, "danger", 2000);
-    this._commit();
-    await sleep(this._botMs(1250));
-    if (token !== this._runToken) return;
-
-    // Krok B: Hod 2..5
+    // Vnitřní hod 2..5 a okamžitý rozběh po NavMesh trase bez prodlevy a viditelné kostky
     const roll = BEJR_CONFIG.minRoll + Math.floor(Math.random() * (BEJR_CONFIG.maxRoll - BEJR_CONFIG.minRoll + 1));
     const maxDist = roll * BEJR_CONFIG.stepUnit;
-    bejr.roll = roll;
-    this._fx({ type: "bejr_roll", roll, maxDist: Math.round(maxDist) });
-    this._setBanner(`👹 Bejr hodil ${roll}!`, `Rozbíhá se za ${target.name} (${Math.round(maxDist)} m)!`, "danger", 1800);
-    this._commit();
-    await sleep(this._botMs(950));
-    if (token !== this._runToken) return;
-
-    // Krok C: NavMesh pathfinding a pohyb po terénu
     const rawPath = findBejrPath(bejr.x, bejr.z, targetTile.x, targetTile.z);
     const move = trimPathForBejrTurn(
       rawPath,
@@ -1423,7 +1397,10 @@ export class BoardController {
       BEJR_CONFIG.stopOffset
     );
     const moveDur = Number(clamp(move.totalDist / BEJR_CONFIG.runSpeed, 0.45, 2.8).toFixed(2));
+    this.state.phase = "bejr_turn";
     bejr.state = "moving";
+    bejr.targetId = target.id;
+    bejr.roll = null;
     bejr.path = move.path.map((pt) => ({
       x: Number(pt.x.toFixed(2)),
       y: Number(pt.y.toFixed(2)),
@@ -1435,6 +1412,13 @@ export class BoardController {
     bejr.y = Number((move.endY ?? getTerrainHeight(move.endX, move.endZ)).toFixed(2));
     bejr.z = Number(move.endZ.toFixed(2));
     bejr.yaw = Number(move.endYaw.toFixed(2));
+    const greetIdx = bejrVoice.pickClipIndex("greet");
+    this._fx({
+      type: "bejr_turn_start",
+      targetId: target.id,
+      voice: { category: "greet", clipIdx: greetIdx },
+    });
+    this._setBanner("👹 BEJR VYRÁŽÍ NA LOV!", `Jde po ${target.name}!`, "danger", 1800);
     this._commit();
     await sleep(Math.round(moveDur * 1000) + 180);
     if (token !== this._runToken) return;
@@ -1491,11 +1475,11 @@ export class BoardController {
       await sleep(this._botMs(justKo ? 1750 : 1250));
       if (token !== this._runToken) return;
     } else {
-      await sleep(this._botMs(550));
+      await sleep(this._botMs(450));
       if (token !== this._runToken) return;
     }
 
-    // Krok E: Čisté ukončení tahu Bejr-Trolla
+    // Krok E: Čisté ukončení tahu Bejra
     bejr.state = "idle";
     bejr.roll = null;
     bejr.path = null;

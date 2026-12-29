@@ -786,10 +786,9 @@ export class BoardScene {
     this.fxQueue = [];
     this.popups = [];
 
-    // Bejr-Troll NPC boss
+    // Bejr NPC boss
     this.bejrMesh = null;
     this.bejrTagEl = null;
-    this.bejrDiceEl = null;
     this.bejrPos = new THREE.Vector3();
     this.bejrYaw = 0;
     this.bejrMode = "idle";
@@ -797,7 +796,6 @@ export class BoardScene {
     this.bejrPhaseActive = false;
     this.bejrMoveAnim = null;
     this.bejrAttackAnim = null;
-    this.bejrRollDisplay = null;
     this.bejrFootstepTimer = 0;
     this._lastBejrMoveId = null;
 
@@ -1866,10 +1864,8 @@ export class BoardScene {
       this.bejrActive = false;
       this.bejrMoveAnim = null;
       this.bejrAttackAnim = null;
-      this.bejrRollDisplay = null;
       if (this.bejrMesh) this.bejrMesh.visible = false;
       if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
-      if (this.bejrDiceEl) this.bejrDiceEl.style.display = "none";
       return;
     }
 
@@ -1880,15 +1876,9 @@ export class BoardScene {
     if (!this.bejrTagEl) {
       const tag = document.createElement("div");
       tag.className = "bejr-tag";
-      tag.textContent = "👹 BEJR-TROLL";
+      tag.textContent = "👹 BEJR";
       this.overlayEl.appendChild(tag);
       this.bejrTagEl = tag;
-    }
-    if (!this.bejrDiceEl) {
-      const db = document.createElement("div");
-      db.className = "bejr-dice-badge";
-      this.overlayEl.appendChild(db);
-      this.bejrDiceEl = db;
     }
 
     if (!this.bejrActive) {
@@ -1897,15 +1887,6 @@ export class BoardScene {
     }
     this.bejrActive = true;
     this.bejrMesh.visible = true;
-
-    const prevRoll = this.bejrRollDisplay;
-    this.bejrRollDisplay = b.roll ?? null;
-    if (this.bejrRollDisplay !== null && this.bejrRollDisplay !== prevRoll && this.bejrDiceEl) {
-      this.bejrDiceEl.textContent = `🎲 ${this.bejrRollDisplay}`;
-      this.bejrDiceEl.classList.remove("pop");
-      void this.bejrDiceEl.offsetWidth;
-      this.bejrDiceEl.classList.add("pop");
-    }
 
     if (b.state === "moving" && b.moveId && b.moveId !== this._lastBejrMoveId) {
       this._lastBejrMoveId = b.moveId;
@@ -1951,14 +1932,8 @@ export class BoardScene {
       return;
     }
     if (fx.type === "bejr_turn_start") {
-      this.focusCameraOn(this.bejrPos.x, this.bejrPos.y + 1.2, this.bejrPos.z, 1.6);
+      this.fxCameraFocus = null;
       this.particles.spawnBurst({ x: this.bejrPos.x, y: this.bejrPos.y + 0.8, z: this.bejrPos.z }, [0xef4444, 0xf97316], 18, 7, 0.9);
-      return;
-    }
-    if (fx.type === "bejr_roll") {
-      sfx.playDiceTick();
-      this.particles.spawnBurst({ x: this.bejrPos.x, y: this.bejrPos.y + 3.0, z: this.bejrPos.z }, [0xfacc15, 0xfef08a, 0xffffff], 14, 6, 0.85);
-      this.spawnPopup(this.bejrPos.x, this.bejrPos.y + 3.4, this.bejrPos.z, `🎲 ${fx.roll}!`, "#fde047");
       return;
     }
     if (fx.type === "bejr_attack") {
@@ -2857,20 +2832,12 @@ export class BoardScene {
         this.bejrTagEl.style.left = `${bp.x}px`;
         this.bejrTagEl.style.top = `${bp.y}px`;
       }
-      if (this.bejrDiceEl) {
-        const showDice = !isLobby && this.bejrRollDisplay !== null;
-        const dp = this.sm.projectToScreen(this.bejrPos.x, this.bejrPos.y + 3.85, this.bejrPos.z);
-        this.bejrDiceEl.style.display = showDice && dp.visible ? "block" : "none";
-        this.bejrDiceEl.style.left = `${dp.x}px`;
-        this.bejrDiceEl.style.top = `${dp.y}px`;
-      }
 
       if (this.bejrPhaseActive && !isLobby) {
         focusTarget.copy(this.bejrPos);
       }
     } else {
       if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
-      if (this.bejrDiceEl) this.bejrDiceEl.style.display = "none";
     }
 
     if (!isLobby && this.chest) {
@@ -2991,6 +2958,5 @@ export class BoardScene {
     if (this.chestBadge) this.chestBadge.style.display = "none";
     if (this.graveyardBadge) this.graveyardBadge.style.display = "none";
     if (this.bejrTagEl) this.bejrTagEl.style.display = "none";
-    if (this.bejrDiceEl) this.bejrDiceEl.style.display = "none";
   }
 }
